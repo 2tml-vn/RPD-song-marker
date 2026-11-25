@@ -592,8 +592,7 @@
     "remap": "CRASH THE PARTY"
   },
   "CRAZY": {
-    "artist_orig": "UMETORA",
-    "see_artist": true
+    "artist_orig": "UMETORA"
   },
   "CRAZY (feat. Hatsune Miku&Kagamine Rin&Megurine Luka&Megpoid&IA)": {
     "remap": "CRAZY"
@@ -656,8 +655,11 @@
   "DAISUKI FULL POWER": {
     "artist_orig": "Liella!"
   },
-  "Daisy Crown (English Ver.)": {
+  "Daisy Crown": {
     "artist_orig": "Empty old City & 鳴潮"
+  },
+  "Daisy Crown (English Ver.)": {
+    "remap": "Daisy Crown"
   },
   "Dance in the Apocalypse": {
     "artist_orig": "Eden"
@@ -1549,8 +1551,7 @@
     "artist_orig": "JENNIE"
   },
   "Lily": {
-    "artist_orig": "Toiki",
-    "see_artist": true
+    "artist_orig": "Toiki"
   },
   "Lily (feat. Isui)": {
     "remap": "Lily"
@@ -2365,7 +2366,7 @@
     "artist_orig": "Vivid BAD SQUAD"
   },
   "RAD DOGS (feat. 初音ミク, 鏡音リン & 鏡音レン)": {
-    "artist_orig": "八王子P"
+    "remap": "RAD DOGS"
   },
   "RAD DOGS (feat. 小豆沢こはね, 白石杏, 東雲彰人, 青柳冬弥 & 初音ミク)": {
     "remap": "RAD DOGS"
@@ -2513,8 +2514,11 @@
   "SELF CONTROL!!": {
     "artist_orig": "Saint Snow"
   },
+  "SENBONZAKURA": {
+    "artist_orig": "Kurousa-P"
+  },
   "SENBONZAKURA - COVER": {
-    "artist_orig": "カヤP"
+    "remap": "SENBONZAKURA"
   },
   "Seven Days \"Prismagic\"": {
     "artist_orig": "Switch",
@@ -2582,6 +2586,9 @@
     "artist_orig": "Knights"
   },
   "Silent Sword": {},
+  "Silly Terror (feat. IA)": {
+    "artist_orig": "r-906, IA"
+  },
   "Sin Dios No Soy Nada": {
     "artist_orig": "Códigos Tumbados"
   },
@@ -3212,7 +3219,7 @@
   },
   "あんさんぶる体操!!": {
     "intl": "Ensemble Taiso!!",
-    "artist_orig": "Jin & Akiomi/佐賀美 陣、椚 章臣"
+    "artist_orig": "Jin & Akiomi"
   },
   "あんさんぶる体操！！": {
     "intl": "Ensemble Taisou!!"
@@ -4230,7 +4237,8 @@
     "artist_orig": "DECO*27"
   },
   "カトラリー": {
-    "artist_orig": "有機酸"
+    "artist_orig": "有機酸",
+    "intl": "Cutlery"
   },
   "カリスマさびら": {
     "intl": "Charisma Sabira",
@@ -4610,8 +4618,12 @@
   "ショウタイム・ルーラー (feat. 天馬司, 鳳えむ, 草薙寧々, 神代類 & 鏡音リン)": {
     "remap": "ショウタイム・ルーラー"
   },
-  "シリーテラー (feat. IA)": {
+  "シリーテラー": {
+    "intl": "Silly Terror",
     "artist_orig": "r-906"
+  },
+  "シリーテラー (feat. IA)": {
+    "remap": "シリーテラー"
   },
   "シルエット": {
     "intl": "Silhouette",
@@ -4923,6 +4935,10 @@
   "ディスコティックナイト": {
     "intl": "Discotheque Night",
     "artist_orig": "NEKOZUME"
+  },
+  "ディフレイル": {
+    "intl": "diFrail",
+    "artist_orig": "ユギカ"
   },
   "デイバイデイズ": {
     "intl": "day by days",
@@ -5359,6 +5375,13 @@
   },
   "フラジール (feat. 東雲彰人&青柳冬弥)": {
     "remap": "フラジール"
+  },
+  "フランケンX": {
+    "intl": "Franken X",
+    "artist_orig": "煮ル果実 & はるまきごはん"
+  },
+  "フランケンX (煮ル果実×はるまきごはん)": {
+    "remap": "フランケンX"
   },
   "フランケンシュタインの怪物": {
     "artist_orig": "HIMEHINA",
@@ -6274,6 +6297,10 @@
     "remap": "唱"
   },
   "喜劇": {
+    "artist_orig": "星野源",
+    "intl": "Comedy"
+  },
+  "喜劇 (feat. DJ Jazzy Jeff & Kaidi Tatham)": {
     "artist_orig": "星野源"
   },
   "回レ!雪月花": {
