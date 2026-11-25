@@ -2313,6 +2313,12 @@
   "Port Yoneuve": {
     "artist_orig": "佐藤仁美 & GAME FREAK"
   },
+  "Positive Dance Time": {
+    "artist_orig": "kinoshita"
+  },
+  "Positive Dance Time (feat. Otomachi Una&Kagamine Rin)": {
+    "remap": "Positive Dance Time"
+  },
   "potatoになっていく": {
     "intl": "Becoming Potatoes",
     "artist_orig": "ワンダーランズ×ショウタイム"
@@ -5590,7 +5596,6 @@
     "intl": "MELLOMELLOID"
   },
   "モア!ジャンプ!モア!": {
-    "intl": "More! Jump! More!",
     "artist_orig": "MORE MORE JUMP!"
   },
   "モア!ジャンプ!モア! (feat. 花里みのり, 桐谷遥, 桃井愛莉, 日野森雫 & 初音ミク)": {

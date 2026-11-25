@@ -451,65 +451,6 @@ async def handle_update_result(request: web.Request) -> web.Response:
     return await _json_response(result)
 
 
-async def handle_add_song_and_update(request: web.Request) -> web.Response:
-    """Handle /add_song_and_update endpoint - always saves to songs.json."""
-    ts = request.query.get('ts')
-    old_song = request.query.get('old_song')
-    new_song_key = request.query.get('key')
-    intl = request.query.get('intl', '')
-    artist_orig = request.query.get('artist_orig', '')
-    artist_intl = request.query.get('artist_intl', '')
-
-    result = {"status": "ok", "actions": []}
-
-    if not ts or not new_song_key:
-        return await _json_response({"status": "error", "msg": "missing ts or key"})
-
-    try:
-        # 1. Save new song to songs.json (merge with existing entry if present)
-        song_entry = SONG_OVERRIDES.get(new_song_key, {})
-        if intl:
-            song_entry['intl'] = intl
-        if artist_orig:
-            song_entry['artist_orig'] = artist_orig
-        if artist_intl:
-            song_entry['artist_intl'] = artist_intl
-        SONG_OVERRIDES[new_song_key] = song_entry
-        save_song_overrides()
-        result["actions"].append("saved_to_songs")
-        logger.info(f"[ADD_SONG] Added to songs.json: {new_song_key}")
-
-        # 2. Update results.txt if results_file_path is configured
-        if state.results_file_path:
-            new_song_display = format_display_name(new_song_key, intl or None, artist_orig or None, artist_intl or None)
-            replaced = update_results_line(Path(state.results_file_path), ts, new_song_display)
-            
-            if replaced:
-                result["actions"].append("updated_results")
-            # In-memory is the source for the next results.txt rewrite; the
-            # edit is committed to progress.json right after this block.
-            state.results[ts] = new_song_display
-            _note_row_key(ts, key=new_song_key)
-            # Assigning a new song is an explicit fix: clear any manual-review flag
-            state.flagged_ts.discard(ts)
-            logger.info(f"[ADD_SONG] Updated results.txt: {ts} -> {new_song_display}")
-
-        # Commit results + row-key bindings to progress.json immediately: a
-        # quit before the next main-loop save_state() must keep this edit.
-        save_progress_file()
-
-    except OSError as e:
-        logger.warning(f"[ADD_SONG] File error: {e}")
-        result["status"] = "error"
-        result["msg"] = str(e)
-    except Exception as e:
-        logger.warning(f"[ADD_SONG] Unexpected error: {e}")
-        result["status"] = "error"
-        result["msg"] = str(e)
-
-    return await _json_response(result)
-
-
 async def handle_get_song_data(request: web.Request) -> web.Response:
     """Handle /get_song_data endpoint."""
     key = request.query.get('key')
@@ -1950,7 +1891,6 @@ def create_app() -> web.Application:
     app.router.add_get('/song_lists', handle_song_lists)
     app.router.add_get('/get_song_data', handle_get_song_data)
     app.router.add_get('/update_result', handle_update_result)
-    app.router.add_get('/add_song_and_update', handle_add_song_and_update)
     app.router.add_get('/song_key_from_display', handle_song_key_from_display)
     app.router.add_get('/acr_identify', handle_acr_identify)
     app.router.add_get('/aha_identify', handle_acr_identify)  # alias: same ACRCloud -> AHA flow

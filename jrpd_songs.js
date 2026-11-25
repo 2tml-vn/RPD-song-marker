@@ -35,25 +35,6 @@ songs: { color: '#2e7d32', border: '#66bb6a', icon: '🎵', name: 'Database' }
 };
 
 /**
-* Build a song display string from components.
-* Format: "song [(intl)] - artist [(artist_intl)]"
-* @param {string} key - The song key/name
-* @param {string} [intl] - International name
-* @param {string} [artist] - Artist name
-* @param {string} [artistIntl] - International artist name
-* @returns {string} The formatted display string
-*/
-function buildSongDisplay(key, intl, artist, artistIntl) {
-    let display = key;
-    if (intl) display += ` (${intl})`;
-    if (artist) {
-        display += ` - ${artist}`;
-        if (artistIntl) display += ` (${artistIntl})`;
-    }
-    return display;
-}
-
-/**
 * Load panel collapse preferences from localStorage.
  * Migrates old format to new unified format if needed.
  * @returns {void}
@@ -91,7 +72,7 @@ function savePanelCollapsePrefs() {
 
 /**
  * Create the song list panels if they don't exist.
- * Sets up the unified panel with header, content, and add song section.
+ * Sets up the unified panel with header, content, and song list.
  * @returns {void}
  */
 function createSongListPanels() {
@@ -113,9 +94,6 @@ function createSongListPanels() {
     const unifiedContent = createPanelContent("unified", "#1e1e2e");
     unifiedPanel.appendChild(unifiedContent);
     (typeof jrpdOverlayParent === "function" ? jrpdOverlayParent() : document.body).appendChild(unifiedPanel);
-
-    // Add song input section (created once during panel creation)
-    addSongInputSection();
 
     // Apply initial collapse state
     applyCollapseState("unified", panelCollapsedState.unified);
@@ -193,7 +171,7 @@ function createPanelHeader(title, panelType, bgColor) {
 }
 
 /**
- * Create panel content with search, list, and add song section.
+ * Create panel content with search, list, and category legend.
  * @param {string} panelType - The panel type identifier
  * @param {string} bgColor - Background color for the content
  * @returns {HTMLElement} The content element
@@ -215,12 +193,6 @@ function createPanelContent(panelType, bgColor) {
     list.id = `jrpd-${panelType}-list`;
     list.style.cssText = "overflow-y: auto; flex-grow: 1; padding: 6px 8px;";
     content.appendChild(list);
-
-    // Add song input section container (fixed position, not scrollable)
-    const addSongContainer = document.createElement("div");
-    addSongContainer.id = `jrpd-${panelType}-add-song-container`;
-    addSongContainer.style.cssText = "flex-shrink: 0; padding: 8px; background: #1a1a28; border-top: 1px solid #333;";
-    content.appendChild(addSongContainer);
 
     // Add category legend
     const legend = document.createElement("div");
@@ -611,7 +583,8 @@ function createSongItem(song) {
                     reviewLastMtime = 0;
                     fetchResultsFile();
                 }
-                // Keep panels visible for further edits (don't hide)
+                // Song assigned: close the panel
+                hideSongPanels();
             } else {
                 showToast("Replace failed — timestamp not found", "#c62828");
             }
@@ -622,116 +595,6 @@ function createSongItem(song) {
         });
     };
     return item;
-}
-
-/**
- * Add the song input section to the unified panel.
- * Creates form fields for adding new songs.
- * @returns {void}
- */
-function addSongInputSection() {
-    const container = document.getElementById("jrpd-unified-add-song-container");
-    if (!container || container.querySelector(".jrpd-add-song-section")) return;
-    
-    const section = document.createElement("div");
-    section.className = "jrpd-add-song-section";
-    section.style.cssText = "display: flex; flex-direction: column; gap: 4px;";
-    
-    const title = document.createElement("div");
-    title.textContent = "➕ Add New Song";
-    title.style.cssText = "font-size: 11px; font-weight: bold; color: #aaa; margin-bottom: 4px;";
-    section.appendChild(title);
-    
-    const fieldDefs = [
-        {id: `jrpd-review-add-key`, placeholder: "Song Name (required)"},
-        {id: `jrpd-review-add-intl`, placeholder: "Intl Name"},
-        {id: `jrpd-review-add-artist`, placeholder: "Artist"},
-        {id: `jrpd-review-add-artist-intl`, placeholder: "Intl Artist"},
-    ];
-    const inputStyle = "width: 100%; box-sizing: border-box; padding: 4px 6px; background: #333; color: white; border: 1px solid #444; border-radius: 4px; font-size: 11px;";
-    fieldDefs.forEach(def => {
-        const input = document.createElement("input");
-        input.id = def.id;
-        input.placeholder = def.placeholder;
-        input.style.cssText = inputStyle;
-        section.appendChild(input);
-    });
-    
-    const addBtn = document.createElement("button");
-    addBtn.textContent = "Add & Replace";
-    addBtn.style.cssText = "width: 100%; padding: 6px; background: #2e7d32; color: white; border: none; border-radius: 4px; cursor: pointer; font-size: 11px; font-weight: bold; margin-top: 2px;";
-    addBtn.onclick = () => {
-    	const keyInput = document.getElementById(`jrpd-review-add-key`);
-    	const key = keyInput ? keyInput.value.trim() : "";
-    	if (!key) {
-    		showToast("Song Name is required", "#c62828");
-    		return;
-    	}
-    	if (!reviewSelectedTs) {
-    		showToast("Select a timestamp first", "#c62828");
-    		return;
-    	}
-   
-    	let oldSong = "";
-    	const selectedRow = document.querySelector(`[data-result-row][data-row-ts="${reviewSelectedTs}"]`);
-    	if (selectedRow) {
-    		const songSpan = selectedRow.querySelector(".songContainer span[title]");
-    		if (songSpan) {
-    			oldSong = songSpan.textContent.trim();
-    		}
-    	}
-   
-    	const intlInput = document.getElementById(`jrpd-review-add-intl`);
-    	const artistInput = document.getElementById(`jrpd-review-add-artist`);
-    	const artistIntlInput = document.getElementById(`jrpd-review-add-artist-intl`);
-   
-    	const params = new URLSearchParams({
-    		ts: reviewSelectedTs,
-    		old_song: oldSong,
-    		key: key,
-    		intl: intlInput ? intlInput.value.trim() : "",
-    		artist_orig: artistInput ? artistInput.value.trim() : "",
-    		artist_intl: artistIntlInput ? artistIntlInput.value.trim() : ""
-    	});
-   
-    	// Build the display string for the new song
-    	const newSongDisplay = buildSongDisplay(key, intlInput?.value.trim(), artistInput?.value.trim(), artistIntlInput?.value.trim());
-   
-    	songFetch(`${getSongServerUrl()}/add_song_and_update?${params.toString()}`)
-    	.then(r => r.json())
-    	.then(res => {
-    		if (res.status === "ok") {
-    			showToast(`Added to songs.json: ${key}`, "#2e7d32");
-                // Invalidate the cache so the next panel open refetches and
-                // shows the new song (per-open fetches no longer happen).
-                songListsCache = null;
-                songListsFetchedAt = 0;
-                fieldDefs.forEach(def => {
-                    const el = document.getElementById(def.id);
-                    if (el) el.value = "";
-                });
-                // Try incremental update first (no flicker)
-                const capturedAddTs = reviewSelectedTs;
-                // Assigning a song is an explicit fix: clear any manual-review flag
-                if (typeof unflagRow === "function") unflagRow(capturedAddTs);
-                const updated = updateSingleResultRow(reviewSelectedTs, newSongDisplay);
-                if (!updated) {
-                    // Fallback to full re-render if incremental update failed
-                    reviewLastMtime = 0;
-                    fetchResultsFile();
-                }
-                // Keep panels visible for further edits (don't hide)
-            } else {
-                showToast("Add failed: " + (res.msg || "unknown error"), "#c62828");
-            }
-        })
-        .catch(e => {
-            console.error("JRPD: add_song_and_update failed", e);
-            showToast("Add failed", "#c62828");
-        });
-    };
-    section.appendChild(addBtn);
-    container.appendChild(section);
 }
 
 /**
