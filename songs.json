@@ -470,6 +470,9 @@
   "CH4NGE (feat. Kafu)": {
     "remap": "CH4NGE"
   },
+  "CH4NGE - Self Cover": {
+    "artist_orig": "Giga"
+  },
   "Chance Day, Chance Way!": {
     "artist_orig": "Liella!"
   },
@@ -540,6 +543,9 @@
   "cLick cRack": {
     "artist_orig": "ギガP"
   },
+  "Cocok Buat Santuy, Vol. 01": {
+    "artist_orig": "Ikyy Pahlevii"
+  },
   "Colorful Dreams! Colorful Smiles!": {
     "artist_orig": "虹ヶ咲学園スクールアイドル同好会"
   },
@@ -557,6 +563,9 @@
   },
   "Come On Yeah": {
     "artist_orig": "Rumjal"
+  },
+  "Come With Me": {
+    "artist_orig": "OKTI DEVITA WULANDARI"
   },
   "Confessions of a Rotten Girl": {
     "artist_orig": "SAWTOWNE"
@@ -647,6 +656,9 @@
   "DAISUKI FULL POWER": {
     "artist_orig": "Liella!"
   },
+  "Daisy Crown (English Ver.)": {
+    "artist_orig": "Empty old City & 鳴潮"
+  },
   "Dance in the Apocalypse": {
     "artist_orig": "Eden"
   },
@@ -680,6 +692,9 @@
   },
   "DAYBREAK FRONTLINE (feat. 小豆沢こはね, 白石杏, 東雲彰人, 青柳冬弥 & Hatsune Miku)": {
     "remap": "DAYBREAK FRONTLINE"
+  },
+  "DAYBREAK FRONTLINE (Full Group Version)": {
+    "artist_orig": "Backlights Studios [Backlit Stage]"
   },
   "Daydream Warrior": {
     "artist_orig": "Aqours"
@@ -738,6 +753,9 @@
   },
   "DIAMOND JOKER": {
     "artist_orig": "伊吹 翼, 徳川まつり, 四条貴音 (CV: 原 由実) & 所 恵美"
+  },
+  "diFrail": {
+    "artist_orig": "yugica"
   },
   "Din Don Dan": {
     "artist_orig": "Ryu☆"
@@ -984,6 +1002,9 @@
   "Fragile (feat. Shinonome Akito&Aoyagi Toya)": {
     "intl": "Fragile",
     "artist_orig": "Vivid BAD SQUAD"
+  },
+  "Franken X - NILFRUITS×HarumakiGohan": {
+    "artist_orig": "NILFRUITS, Harumakigohan"
   },
   "FREELY TOMORROW": {
     "artist_orig": "Mitchie M"
@@ -1442,7 +1463,8 @@
     "artist_orig": "Yukari Tamura"
   },
   "KOKORO Magic \"A to Z\"": {
-    "artist_orig": "Aqours"
+    "artist_orig": "Aqours",
+    "intl": "KOKORO Magic “A to Z”"
   },
   "KOKORO NO TAMAGO": {
     "artist_orig": "Buono!"
@@ -1493,6 +1515,9 @@
   },
   "LEMON MELON COOKIE": {
     "artist_orig": "TAK"
+  },
+  "LEMONADE": {
+    "artist_orig": "aespa"
   },
   "Let's be ONE": {
     "artist_orig": "Liella!"
@@ -1589,6 +1614,9 @@
   },
   "Love it Love it(Game Edit)": {
     "remap": "Love it Love it"
+  },
+  "Love Letter": {
+    "artist_orig": "YOASOBI"
   },
   "Love Love Re:boot": {
     "artist_orig": "最終未来少女"
@@ -1719,6 +1747,9 @@
     "artist_orig": "ウマ娘 プリティーダービー"
   },
   "Make it!": {
+    "artist_orig": "i☆Ris"
+  },
+  "Make it!-SoLaMiDressing ver.-(メイクイット ソラミドレッシングバージョン)": {
     "artist_orig": "i☆Ris"
   },
   "Makudonarudo": {
@@ -1927,6 +1958,10 @@
   "Mr.VIRTUALIZER": {
     "artist_orig": "ヒメヒナ",
     "artist_intl": "HIMEHINA"
+  },
+  "Mr.シャーデンフロイデ": {
+    "artist_orig": "ひとしずく×やま△",
+    "intl": "Mr. Schadenfreude"
   },
   "Music S.T.A.R.T!!": {
     "artist_orig": "μ's"
@@ -2329,6 +2364,9 @@
   "RAD DOGS": {
     "artist_orig": "Vivid BAD SQUAD"
   },
+  "RAD DOGS (feat. 初音ミク, 鏡音リン & 鏡音レン)": {
+    "artist_orig": "八王子P"
+  },
   "RAD DOGS (feat. 小豆沢こはね, 白石杏, 東雲彰人, 青柳冬弥 & 初音ミク)": {
     "remap": "RAD DOGS"
   },
@@ -2474,6 +2512,9 @@
   },
   "SELF CONTROL!!": {
     "artist_orig": "Saint Snow"
+  },
+  "SENBONZAKURA - COVER": {
+    "artist_orig": "カヤP"
   },
   "Seven Days \"Prismagic\"": {
     "artist_orig": "Switch",
@@ -3082,6 +3123,10 @@
   "Yahweh Sabaoth": {
     "artist_orig": "Michée N Adoration Piano"
   },
+  "yang qi ming gu (pop)": {
+    "intl": "yang qi ming gu - pop",
+    "artist_orig": "Animopop"
+  },
   "YANKARI": {
     "artist_orig": "Hauwa Yarfulani"
   },
@@ -3241,6 +3286,9 @@
     "intl": "Fashionable School Gang Leader",
     "artist_orig": "ORANGE RANGE"
   },
+  "おじゃま虫Ⅱ": {
+    "artist_orig": "DECO*27"
+  },
   "おそ松さんのボンバシェー!": {
     "intl": "Osomatsusan no Bombashéj",
     "artist_orig": "DA PUMP"
@@ -3382,6 +3430,9 @@
   },
   "ころしちゃった!": {
     "intl": "Koroshichatta!",
+    "artist_orig": "夏山よつぎ"
+  },
+  "ころしちゃった! (feat. 初音ミク)": {
     "artist_orig": "夏山よつぎ"
   },
   "ごはん食べヨ": {
@@ -3537,6 +3588,9 @@
   },
   "だってだって噫無情 (TVアニメ「ラブライブ!」2期オープニング主題歌)": {
     "remap": "だってだって噫無情"
+  },
+  "だれかの心臓になれたなら": {
+    "artist_orig": "ユリイ・カノン"
   },
   "ちがう!!!": {
     "artist_orig": "サイゼP",
@@ -3753,6 +3807,9 @@
   "まるかいて地球": {
     "intl": "Marukaite Chikyuu",
     "artist_orig": "浪川 大輔"
+  },
+  "まわる地球ロンド": {
+    "artist_orig": "浪川大輔"
   },
   "ま～ぶる Make up aha!": {
     "artist_orig": "らぁら&のん"
@@ -4172,6 +4229,9 @@
     "intl": "Stuckmoth",
     "artist_orig": "DECO*27"
   },
+  "カトラリー": {
+    "artist_orig": "有機酸"
+  },
   "カリスマさびら": {
     "intl": "Charisma Sabira",
     "artist_orig": "七人のカリスマ/カリスマ"
@@ -4549,6 +4609,9 @@
   },
   "ショウタイム・ルーラー (feat. 天馬司, 鳳えむ, 草薙寧々, 神代類 & 鏡音リン)": {
     "remap": "ショウタイム・ルーラー"
+  },
+  "シリーテラー (feat. IA)": {
+    "artist_orig": "r-906"
   },
   "シルエット": {
     "intl": "Silhouette",
@@ -5003,6 +5066,9 @@
   "ハニートラップ・マリアージュ": {
     "intl": "Honey Trap Mariage",
     "artist_orig": "Crazy:B"
+  },
+  "ハミングフレンド (Humming Friend)": {
+    "artist_orig": "Aqours"
   },
   "ハム太郎 とっとこうた": {
     "intl": "Hamutaro Tottoko Uta"
@@ -5923,6 +5989,9 @@
     "intl": "Orekoso Only One",
     "artist_orig": "森崎ウィン"
   },
+  "俺こそオンリーワン (TVサイズ)": {
+    "artist_orig": "森崎ウィン"
+  },
   "倍倍FIGHT!": {
     "intl": "BAIBAI FIGHT!",
     "artist_orig": "CANDY TUNE"
@@ -6010,6 +6079,9 @@
   "刀ピークリスマスのテーマソング2024": {
     "intl": "TouPea Christmas no Theme Song 2024",
     "artist_orig": "ピーナッツくん"
+  },
+  "分かっちゃいないね (feat.花隈千冬)": {
+    "artist_orig": "monet & 花隈千冬"
   },
   "初心LOVE": {
     "intl": "Ubu Love",
@@ -6200,6 +6272,9 @@
   },
   "唱 (A Cappella)": {
     "remap": "唱"
+  },
+  "喜劇": {
+    "artist_orig": "星野源"
   },
   "回レ!雪月花": {
     "artist_orig": "歌組雪月花",
@@ -6504,6 +6579,9 @@
   "恋になりたいAQUARIUM": {
     "artist_orig": "Aqours"
   },
+  "恋になりたいAQUARIUM (Unplugged Rock Ver.)": {
+    "artist_orig": "Aqours"
+  },
   "恋のチュートリアル": {
     "artist_orig": "Liella!",
     "intl": "Koi no Tutorial"
@@ -6644,6 +6722,9 @@
   "承認欲求": {
     "artist_orig": "櫻坂46",
     "intl": "Shoninyokkyu"
+  },
+  "拼接遗憾2.0": {
+    "artist_orig": "洛天依Official, 见过夏天P, Maria"
   },
   "指先のアリアドネ": {
     "intl": "",
