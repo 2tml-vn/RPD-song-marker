@@ -131,6 +131,9 @@
     "artist_orig": "Vivid BAD SQUAD",
     "see_artist": true
   },
+  "Amazing Travel DNA": {
+    "artist_orig": "AZALEA"
+  },
   "Angelic Angel": {
     "artist_orig": "μ's"
   },
@@ -225,6 +228,9 @@
   },
   "BANZAI! digital trippers": {
     "artist_orig": "Aqours"
+  },
+  "BANZAI! digital trippers (feat. 初音ミク)": {
+    "remap": "BANZAI! digital trippers"
   },
   "BA乱CE": {
     "artist_orig": "梅とら"
@@ -389,6 +395,9 @@
   },
   "BRAVE GROOVE": {
     "artist_orig": "iLiFE!"
+  },
+  "Braveheart Coaster": {
+    "artist_orig": "CYaRon!"
   },
   "BRIGHTEST HEART": {
     "artist_orig": "オグリキャップ"
@@ -695,6 +704,9 @@
   },
   "Dancing Stars On Me! (Kotori Mix)": {
     "remap": "Dancing Stars On Me!"
+  },
+  "Dancing stars on me! [第6話挿入歌] (TVサイズ)": {
+    "remap": "Dancing stars on me!"
   },
   "Darling Darling (feat. Natsuki Karin)": {
     "intl": "Darling Darling",
@@ -1274,6 +1286,9 @@
   "Hop? Stop? Nonstop!": {
     "artist_orig": "Aqours"
   },
+  "Hop? Stop? Nonstop! - Off Vocal": {
+    "remap": "Hop? Stop? Nonstop!"
+  },
   "Horny Money World": {},
   "HOT LIMIT": {
     "artist_orig": "T.M.Revolution",
@@ -1430,7 +1445,8 @@
     "artist_orig": "ネコプラpixx."
   },
   "KA-GA-YA-KI-RA-RI-RA": {
-    "artist_orig": "Aqours"
+    "artist_orig": "Aqours",
+    "intl": ""
   },
   "Kadidia Sidibé": {
     "artist_orig": "Authentic Kosmo"
@@ -1500,6 +1516,7 @@
     "artist_orig": "Yukari Tamura"
   },
   "KOKORO Magic \"A to Z\"": {
+    "intl": "",
     "artist_orig": "Aqours"
   },
   "KOKORO Magic \"A to Z\" (高海千歌 Solo Ver.)": {
@@ -1532,6 +1549,13 @@
   },
   "L!L!L! (Love the Life We Live)": {
     "artist_orig": "虹ヶ咲学園スクールアイドル同好会"
+  },
+  "La la Yuki no Uta": {
+    "intl": "",
+    "artist_orig": "Aqours"
+  },
+  "La la Yuki no Uta (Episode 13 Insert Song) [TV Size]": {
+    "remap": "La la Yuki no Uta"
   },
   "LADY CRAZY": {
     "artist_orig": "HIMEHINA"
@@ -1616,6 +1640,9 @@
   },
   "LONELIEST BABY": {
     "artist_orig": "μ's"
+  },
+  "LONELIEST BABY - HANAYO Mix": {
+    "remap": "LONELIEST BABY"
   },
   "Loneliness": {
     "artist_orig": "Inward Universe"
@@ -1925,7 +1952,11 @@
     "artist_orig": "TAK"
   },
   "MOMENT RING": {
-    "artist_orig": "μ's"
+    "artist_orig": "μ's",
+    "intl": ""
+  },
+  "MOMENT RING (Off Vocal)": {
+    "remap": "MOMENT RING"
   },
   "Money Counting Machine": {
     "artist_orig": "artelligencemusic"
@@ -2162,6 +2193,9 @@
   },
   "Nostalogic": {
     "artist_orig": "yuukiss"
+  },
+  "not ALONE not HITORI": {
+    "artist_orig": "Aqours"
   },
   "NOT CUTE ANYMORE": {
     "artist_orig": "ILLIT"
@@ -2800,6 +2834,10 @@
   "Study Equal Magic!": {
     "artist_orig": "S.E.M"
   },
+  "Sugao no Pixel (Off Vocal)": {
+    "intl": "Sugao no Pixel - Off Vocal",
+    "artist_orig": "Cerise Bouquet"
+  },
   "Suki Lie": {
     "artist_orig": "新しい学校のリーダーズ"
   },
@@ -2923,6 +2961,9 @@
   },
   "Ternyata Kamu": {
     "artist_orig": "Kohi Sekai"
+  },
+  "Thank you, FRIENDS!!": {
+    "artist_orig": "Aqours"
   },
   "THE BADDEST": {
     "artist_orig": "K/DA, i-dle & Wolftyla"
@@ -3187,6 +3228,9 @@
   },
   "Wonderful Rush": {
     "artist_orig": "μ's"
+  },
+  "Wonderful Rush - KOTORI Mix": {
+    "remap": "Wonderful Rush"
   },
   "Woodlands": {
     "artist_orig": "Tom Meira Armony"
@@ -4105,6 +4149,10 @@
   "アイリッド (feat. 天馬司, 鳳えむ, 草薙寧々, 神代類 & 巡音ルカ)": {
     "remap": "アイリッド"
   },
+  "アオクハルカ": {
+    "intl": "Aoku Haruka",
+    "artist_orig": "乙宗 梢"
+  },
   "アキシブウェイ": {
     "intl": "Akishibu Way",
     "artist_orig": "アキシブproject"
@@ -4636,7 +4684,7 @@
   },
   "シェキラ☆☆☆": {
     "artist_orig": "Liella!",
-    "intl": "Shekira"
+    "intl": "Shekira☆☆☆"
   },
   "シカ色デイズ": {
     "intl": "Shikairo Days",
@@ -5049,7 +5097,11 @@
     "artist_orig": "虹のコンキスタドール"
   },
   "トリコリコPLEASE!!": {
-    "intl": "Torikoriko PLEASE!!"
+    "intl": "",
+    "artist_orig": "AZALEA"
+  },
+  "トリコリコPLEASE!! (让我俘虏你的心PLEASE!!)": {
+    "remap": "トリコリコPLEASE!!"
   },
   "トリコロージュ": {
     "artist_orig": "Niru Kajitsu",
@@ -6143,7 +6195,8 @@
     "intl": "Boku wa Boku o Suki ni Naru"
   },
   "僕らのLIVE 君とのLIFE": {
-    "artist_orig": "μ's"
+    "artist_orig": "μ's",
+    "intl": ""
   },
   "僕らは今のなかで": {
     "intl": "Bokura wa Ima no Naka de",
@@ -6467,6 +6520,10 @@
     "artist_orig": "虹ヶ咲学園スクールアイドル同好会",
     "intl": "Yume ga Koko Kara Hajimaru yo"
   },
+  "夢で夜空を照らしたい": {
+    "artist_orig": "伊波 杏樹、逢田 梨香子、斉藤 朱夏、小林 愛香、高槻 かなこ、降幡 愛",
+    "intl": "Yume de Yozora o Terashitai"
+  },
   "夢にかけるRainbow": {
     "intl": "Yume ni Kakeru Rainbow",
     "artist_orig": "エンジェルスターズ"
@@ -6725,6 +6782,9 @@
   },
   "恋になりたいAQUARIUM (Unplugged Rock Ver.)": {
     "artist_orig": "Aqours"
+  },
+  "恋になりたいAQUARIUM (恋爱水族馆)": {
+    "remap": "恋になりたいAQUARIUM"
   },
   "恋になりたいAQUARIUM (桜内梨子 Solo Ver.)": {
     "remap": "恋になりたいAQUARIUM"
@@ -7314,7 +7374,10 @@
   "純恋愛のインゴット - Pure Love Ingot": {
     "remap": "純恋愛のインゴット"
   },
-  "素顔のピクセル": {},
+  "素顔のピクセル": {
+    "artist_orig": "スリーズブーケ",
+    "intl": "Sugao no Pixel"
+  },
   "終わらないシンフォニア": {
     "intl": "Owaranai Symphonia",
     "artist_orig": "フィーネ"

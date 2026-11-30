@@ -151,13 +151,22 @@ def test_rename_collapses_target_redirect_shell(overrides):
     assert overrides["A"] == {"remap": "B"}
 
 
-# --- Plain (non-rename) edit: unchanged behavior ---------------------------
+# --- Plain (non-rename) edit ------------------------------------------------
 
-def test_plain_edit_clear_deletes_field(overrides):
+def test_plain_edit_clear_intl_keeps_empty_marker(overrides):
+    # An empty intl is a deliberate "no intl": keep the key so the resolver
+    # can tell it apart from "not discovered yet" and never re-fills it.
     overrides["A"] = {"intl": "X", "info": "v1"}
     resp = _post(_form(overrides["A"], key="A", intl=""))
     assert _resp_json(resp)["status"] == "ok"
-    assert overrides["A"] == {"info": "v1"}
+    assert overrides["A"] == {"intl": "", "info": "v1"}
+
+
+def test_plain_edit_clear_other_field_deletes_it(overrides):
+    overrides["A"] = {"intl": "X", "info": "v1"}
+    resp = _post(_form(overrides["A"], key="A", info=""))
+    assert _resp_json(resp)["status"] == "ok"
+    assert overrides["A"] == {"intl": "X"}
 
 
 def test_plain_edit_untouched_fields_persist(overrides):

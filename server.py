@@ -773,6 +773,12 @@ async def handle_update_song_vars(request: web.Request) -> web.Response:
                 for field, val in vals.items():
                     if val:
                         entry[field] = val
+                    elif field == 'intl':
+                        # A deliberately cleared intl is an explicit "no intl":
+                        # keep the key (empty) so the resolver never re-fills it
+                        # from Shazam EN / en_hint. Other empty text fields
+                        # still mean "not set" and are removed.
+                        entry[field] = ""
                     else:
                         entry.pop(field, None)
                 for field, on in bool_vals.items():
