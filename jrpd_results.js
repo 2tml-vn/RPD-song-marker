@@ -7,6 +7,13 @@ let reviewFontSize = 11;
 let resultsPanelCollapsed = false;
 const PREFS_KEY = "jrpd-review-prefs";
 
+// ---- Auto expand/collapse on identification results ----
+const JRPD_AUTO_COLLAPSE_MS = 5000;
+let jrpdAutoCollapseTimer = null;        // pending collapse timeout
+let jrpdAutoCollapseRecheckTimer = null; // re-check while a re-identify job runs
+let jrpdAutoExpandActive = false;        // current expansion was made by auto behavior
+let jrpdAutoExpandMutedVid = null;       // per-video mute of auto-expand
+
 // ---- Server URL helpers (YouTube loopback vs Bilibili LAN) ----
 function getReviewServerUrl() {
     if (typeof jrpdGetServerBase === "function") return jrpdGetServerBase();
@@ -119,6 +126,7 @@ function openResultsPanel(persist = true, collapse = null) {
 }
 
 function closeResultsPanel() {
+    jrpdCancelAutoCollapse();
     const panel = document.getElementById("jrpd-results-panel");
     if (panel) panel.style.display = "none";
     savePanelPrefs({ panelVisible: false });
@@ -142,6 +150,105 @@ function loadPanelPrefs() {
         if (raw) return JSON.parse(raw);
     } catch (e) {}
     return {};
+}
+
+/** Whether the auto expand/collapse feature is enabled (default: on). */
+function jrpdAutoExpandEnabled() {
+    try {
+        return loadPanelPrefs().autoExpandOnIdent !== false;
+    } catch (e) {
+        return true;
+    }
+}
+
+/** Cancel any pending auto-collapse and forget that the expansion was automatic. */
+function jrpdCancelAutoCollapse() {
+    if (jrpdAutoCollapseTimer) {
+        clearTimeout(jrpdAutoCollapseTimer);
+        jrpdAutoCollapseTimer = null;
+    }
+    if (jrpdAutoCollapseRecheckTimer) {
+        clearInterval(jrpdAutoCollapseRecheckTimer);
+        jrpdAutoCollapseRecheckTimer = null;
+    }
+    jrpdAutoExpandActive = false;
+}
+
+/** Mute auto-expand until the video changes (triggered by a manual collapse). */
+function jrpdMuteAutoExpandForVideo() {
+    const currentVid = (typeof jrpdCurrentVideoId === "function") ? jrpdCurrentVideoId() : null;
+    if (!currentVid) return;
+    jrpdAutoExpandMutedVid = currentVid;
+    showToast("Auto-expand muted for this video", "#ff9800");
+}
+
+/** Reflect the on/off state on the header toggle button. */
+function updateAutoExpandToggleButton(btn) {
+    const button = btn || document.querySelector(".jrpd-auto-expand-btn");
+    if (!button) return;
+    const on = jrpdAutoExpandEnabled();
+    button.textContent = on ? "🔔" : "🔕";
+    button.title = on
+        ? "Auto-expand on identification: ON (click to turn off)"
+        : "Auto-expand on identification: OFF (click to turn on)";
+    button.style.opacity = on ? "1" : "0.55";
+}
+
+/**
+ * Collapse the auto-expanded panel, unless a re-identify job is still running.
+ * While a job is active, re-check every 500ms and collapse once it finishes.
+ */
+function jrpdRunAutoCollapse() {
+    jrpdAutoCollapseTimer = null;
+    if (!jrpdAutoExpandActive) return;
+    if (typeof identifyActiveJobTs === "function" && identifyActiveJobTs()) {
+        if (!jrpdAutoCollapseRecheckTimer) {
+            jrpdAutoCollapseRecheckTimer = setInterval(() => {
+                if (!jrpdAutoExpandActive) {
+                    clearInterval(jrpdAutoCollapseRecheckTimer);
+                    jrpdAutoCollapseRecheckTimer = null;
+                    return;
+                }
+                if (typeof identifyActiveJobTs === "function" && identifyActiveJobTs()) return;
+                clearInterval(jrpdAutoCollapseRecheckTimer);
+                jrpdAutoCollapseRecheckTimer = null;
+                jrpdRunAutoCollapse();
+            }, 500);
+        }
+        return;
+    }
+    jrpdAutoExpandActive = false;
+    if (isResultsPanelVisible() && !resultsPanelCollapsed) {
+        setResultsPanelCollapsed(true, false);
+    }
+}
+
+/**
+ * Pop the results panel open for an identification result (match or no match).
+ * Never persists the temporary state, so saved user preferences are untouched.
+ */
+function jrpdAutoExpandOnIdentResult() {
+    try {
+        if (!jrpdAutoExpandEnabled()) return;
+        const currentVid = (typeof jrpdCurrentVideoId === "function") ? jrpdCurrentVideoId() : null;
+        if (currentVid && jrpdAutoExpandMutedVid === currentVid) return;
+
+        const panel = document.getElementById("jrpd-results-panel");
+        if (!panel) return;
+
+        if (!isResultsPanelVisible()) openResultsPanel(false);
+        if (resultsPanelCollapsed) setResultsPanelCollapsed(false, false);
+        jrpdAutoExpandActive = true;
+
+        if (jrpdAutoCollapseTimer) clearTimeout(jrpdAutoCollapseTimer);
+        if (jrpdAutoCollapseRecheckTimer) {
+            clearInterval(jrpdAutoCollapseRecheckTimer);
+            jrpdAutoCollapseRecheckTimer = null;
+        }
+        jrpdAutoCollapseTimer = setTimeout(jrpdRunAutoCollapse, JRPD_AUTO_COLLAPSE_MS);
+    } catch (e) {
+        console.warn("JRPD: auto expand failed", e);
+    }
 }
 
 /**
@@ -447,73 +554,6 @@ function clearResultRow(ts) {
     .catch(e => {
         console.error("JRPD: clear row failed", e);
         showToast("Clear failed", "#c62828");
-    });
-}
-
-/**
- * Re-identify a result row with ACRCloud via the server.
- * Uses the server's local audio file; updates results.txt on a match.
- * @param {string} ts - Timestamp of the row to identify
- * @param {HTMLElement} [btn] - The button element (shows spinner while busy)
- */
-function identifyRowWithAcr(ts, btn) {
-    if (!ts) return;
-    if (btn) {
-        if (btn.dataset.busy === "1") return;
-        btn.dataset.busy = "1";
-        btn.dataset.origText = btn.textContent;
-        btn.textContent = "⏳";
-        btn.style.opacity = "1";
-        btn.disabled = true;
-    }
-    showToast(`Identifying ${ts} with ACRCloud...`, "#1565c0");
-    reviewFetch(getReviewServerUrl() + `/acr_identify?ts=${encodeURIComponent(ts)}`)
-    .then(r => {
-        if (!r.ok) throw new Error("HTTP " + r.status);
-        return r.json();
-    })
-    .then(res => {
-        console.log("JRPD: acr_identify response for", ts, res);
-        if (res.status === "ok" && res.identified && res.song) {
-            unflagRow(ts);
-            // Manual identification: toast the row copy like the Marked toast
-            jrpdNotifyIdentPopup(jrpdBuildIdentPopupText(ts, res.song), true);
-            try { jrpdSetLatestIdent(ts, true); } catch (e) {}
-            // Suppress the auto-detection duplicate (poll will see the same resolved value)
-            try { if (jrpdPrevResultsMap) jrpdPrevResultsMap[ts] = res.song; } catch (e) {}
-            if (res.detail) showAcrDetailModal(ts, res.detail, res.candidates, true);
-            reviewLastMtime = 0;
-            fetchResultsFile();
-        } else if (res.status === "ok" && !res.identified) {
-            try { jrpdSetLatestIdent(ts, false); } catch (e) {}
-            if (res.detail) {
-                const d = res.detail || {};
-                const rawName = `${d.title || "?"} - ${d.artist || "?"}`;
-                jrpdNotifyIdentPopup(`${ts} ${rawName} (no DB match)`, false);
-                showAcrDetailModal(ts, res.detail, res.candidates, false);
-            } else {
-                jrpdNotifyIdentPopup(`${ts} (empty)`, false);
-            }
-        } else {
-            showToast("ACR failed: " + (res.msg || "unknown error"), "#c62828");
-        }
-    })
-    .catch(e => {
-        console.error("JRPD: acr_identify failed", e);
-        const msg = String((e && e.message) || e);
-        if (msg.includes("404")) {
-            showToast("ACR endpoint missing — restart python server", "#c62828");
-        } else {
-            showToast(`ACR identify failed for ${ts}`, "#c62828");
-        }
-    })
-    .finally(() => {
-        if (btn) {
-            btn.dataset.busy = "";
-            btn.textContent = btn.dataset.origText || "🔍";
-            btn.style.opacity = "0.7";
-            btn.disabled = false;
-        }
     });
 }
 
@@ -902,147 +942,6 @@ function showIdentifyAllModal(ts, results) {
     }
 }
 
-/**
- * Show a modal with full ACRCloud details for a row.
- * Lets the user copy title/artist/album/links for manual identification
- * even when there is no songs.json database match.
- * @param {string} ts - Timestamp of the row
- * @param {Object} detail - Flattened detail object from /acr_identify
- * @param {Array} [candidates] - Other ACRCloud candidates
- * @param {boolean} [matched] - Whether a DB match was found
- */
-function showAcrDetailModal(ts, detail, candidates, matched) {
-    try {
-        document.querySelectorAll(".jrpd-acr-modal-overlay").forEach(el => el.remove());
-        const d = detail || {};
-        const overlay = document.createElement("div");
-        overlay.className = "jrpd-acr-modal-overlay";
-        overlay.style.cssText = "position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.7); z-index: 10001; display: flex; align-items: center; justify-content: center;";
-
-        const modal = document.createElement("div");
-        modal.style.cssText = "background: #1e1e30; color: #eee; padding: 18px 20px; border-radius: 10px; min-width: 380px; max-width: 560px; max-height: 82vh; overflow-y: auto; box-shadow: 0 4px 24px rgba(0,0,0,0.8); font-size: 12px; line-height: 1.6;";
-
-        const title = document.createElement("h3");
-        title.style.cssText = "margin: 0 0 4px 0; color: #82b1ff; font-size: 14px;";
-        title.textContent = `🔍 ACRCloud raw — ${ts}${matched ? " (matched)" : " (no DB match)"}`;
-        modal.appendChild(title);
-
-        const head = document.createElement("div");
-        head.style.cssText = "font-size: 13px; font-weight: bold; color: #fff; margin-bottom: 8px;";
-        head.textContent = `${d.title || "?"} - ${d.artist || "?"}`;
-        modal.appendChild(head);
-
-        if (d.en_title) {
-            const en = document.createElement("div");
-            en.style.cssText = "color: #aaa; margin-bottom: 8px;";
-            en.textContent = `EN: ${d.en_title}`;
-            modal.appendChild(en);
-        }
-
-        const rows = [
-            ["Album", d.album],
-            ["Release", d.release_date],
-            ["Duration", d.duration_sec != null ? `${d.duration_sec}s` : null],
-            ["Score", d.score],
-            ["Label", d.label],
-            ["Genres", (d.genres && d.genres.length) ? d.genres.join(", ") : null],
-            ["ISRC", d.isrc],
-            ["UPC", d.upc],
-            ["Play offset", d.play_offset_ms != null ? `${d.play_offset_ms}ms` : null],
-        ];
-        const table = document.createElement("div");
-        rows.forEach(([k, v]) => {
-            if (v === null || v === undefined || v === "") return;
-            const r = document.createElement("div");
-            r.innerHTML = "";
-            const kk = document.createElement("span");
-            kk.style.cssText = "color: #888; display: inline-block; min-width: 90px;";
-            kk.textContent = k + ": ";
-            const vv = document.createElement("span");
-            vv.style.cssText = "color: #eee; user-select: text;";
-            vv.textContent = String(v);
-            r.appendChild(kk);
-            r.appendChild(vv);
-            table.appendChild(r);
-        });
-        modal.appendChild(table);
-
-        const linkRow = (label, url) => {
-            if (!url) return;
-            const div = document.createElement("div");
-            const kk = document.createElement("span");
-            kk.style.cssText = "color: #888; display: inline-block; min-width: 90px;";
-            kk.textContent = label + ": ";
-            const a = document.createElement("a");
-            a.href = url;
-            a.target = "_blank";
-            a.rel = "noopener";
-            a.style.cssText = "color: #82b1ff; word-break: break-all;";
-            a.textContent = url;
-            div.appendChild(kk);
-            div.appendChild(a);
-            modal.appendChild(div);
-        };
-        linkRow("Spotify", d.spotify_url);
-        linkRow("Deezer", d.deezer_url);
-        linkRow("YouTube", d.youtube_url);
-
-        if (candidates && candidates.length > 1) {
-            const cHead = document.createElement("div");
-            cHead.style.cssText = "margin-top: 10px; color: #ffb74d; font-weight: bold;";
-            cHead.textContent = `Other candidates (${candidates.length - 1}):`;
-            modal.appendChild(cHead);
-            candidates.slice(1, 5).forEach(c => {
-                const cDiv = document.createElement("div");
-                cDiv.style.cssText = "color: #ccc; margin-left: 8px;";
-                cDiv.textContent = `• ${c.title || "?"} - ${c.artist || "?"} (score=${c.score}, album=${c.album || "-"})`;
-                modal.appendChild(cDiv);
-            });
-        }
-
-        const btnBar = document.createElement("div");
-        btnBar.style.cssText = "display: flex; gap: 8px; justify-content: flex-end; margin-top: 14px;";
-
-        const copyBtn = document.createElement("button");
-        copyBtn.textContent = "📋 Copy";
-        copyBtn.style.cssText = "padding: 6px 14px; background: #0f3460; color: white; border: none; border-radius: 4px; cursor: pointer; font-weight: bold;";
-        copyBtn.onclick = () => {
-            const lines = [
-                `Title: ${d.title || ""}`,
-                `Artist: ${d.artist || ""}`,
-                d.en_title ? `EN: ${d.en_title}` : null,
-                d.album ? `Album: ${d.album}` : null,
-                d.release_date ? `Release: ${d.release_date}` : null,
-                d.score != null ? `Score: ${d.score}` : null,
-                d.label ? `Label: ${d.label}` : null,
-                d.isrc ? `ISRC: ${d.isrc}` : null,
-                d.spotify_url ? `Spotify: ${d.spotify_url}` : null,
-                d.deezer_url ? `Deezer: ${d.deezer_url}` : null,
-                d.youtube_url ? `YouTube: ${d.youtube_url}` : null,
-            ].filter(Boolean).join("\n");
-            try {
-                navigator.clipboard.writeText(lines).then(() => showToast("ACR details copied", "#2e7d32"));
-            } catch (e) {
-                console.warn("JRPD: copy failed", e);
-            }
-        };
-        btnBar.appendChild(copyBtn);
-
-        const closeBtn = document.createElement("button");
-        closeBtn.textContent = "Close";
-        closeBtn.style.cssText = "padding: 6px 14px; background: #555; color: white; border: none; border-radius: 4px; cursor: pointer;";
-        closeBtn.onclick = () => overlay.remove();
-        btnBar.appendChild(closeBtn);
-
-        modal.appendChild(btnBar);
-        overlay.appendChild(modal);
-        overlay.addEventListener("mousedown", (e) => { if (e.target === overlay) overlay.remove(); });
-        (typeof jrpdOverlayParent === "function" ? jrpdOverlayParent() : document.body).appendChild(overlay);
-    } catch (e) {
-        console.error("JRPD: showAcrDetailModal failed", e);
-    }
-}
-
 function savePanelPrefs(updates) {
     try {
         const prefs = loadPanelPrefs();
@@ -1155,6 +1054,24 @@ function createResultsPanel() {
     collapseBtn.style.cssText = "padding: 2px 6px; background: #0f3460; color: #eee; border: 1px solid #444; border-radius: 3px; cursor: pointer; font-size: 13px;";
     collapseBtn.onclick = () => setResultsPanelCollapsed(!resultsPanelCollapsed);
     controlsGroup.appendChild(collapseBtn);
+
+    // Auto expand/collapse on identification results — stays visible in both states.
+    const autoToggleBtn = document.createElement("button");
+    autoToggleBtn.className = "jrpd-auto-expand-btn";
+    autoToggleBtn.style.cssText = "padding: 2px 6px; background: #0f3460; color: #eee; border: 1px solid #444; border-radius: 3px; cursor: pointer; font-size: 13px;";
+    autoToggleBtn.onclick = () => {
+        const enabled = !jrpdAutoExpandEnabled();
+        savePanelPrefs({ autoExpandOnIdent: enabled });
+        if (enabled) {
+            jrpdAutoExpandMutedVid = null; // turning the feature back on clears the per-video mute
+        } else {
+            jrpdCancelAutoCollapse();
+        }
+        updateAutoExpandToggleButton(autoToggleBtn);
+        showToast(enabled ? "Auto-expand on identification: ON" : "Auto-expand on identification: OFF", enabled ? "#2e7d32" : "#ff9800");
+    };
+    updateAutoExpandToggleButton(autoToggleBtn);
+    controlsGroup.appendChild(autoToggleBtn);
 
     // Start button (visible only while the JRPD server is offline)
     const startBtn = document.createElement("button");
@@ -1389,6 +1306,21 @@ function createResultsPanel() {
     panel.style.display = isVisibleByDefault ? "flex" : "none";
 
     (typeof jrpdOverlayParent === "function" ? jrpdOverlayParent() : document.body).appendChild(panel);
+
+    // Any real interaction during the 3s auto-expanded window cancels the
+    // pending collapse. Collapsing by hand also mutes auto-expand for this
+    // video (an explicit "not now" from the user).
+    ["pointerdown", "wheel", "keydown"].forEach((evt) => {
+        panel.addEventListener(evt, (e) => {
+            if (!jrpdAutoExpandActive) return;
+            if (evt === "pointerdown" && e.target && typeof e.target.closest === "function" &&
+                e.target.closest(".jrpd-collapse-btn")) {
+                jrpdMuteAutoExpandForVideo();
+            }
+            jrpdCancelAutoCollapse();
+        }, true);
+    });
+
     // Directional resize: drag any edge or corner (w/n move position, e/s grow size).
     try {
         if (typeof jrpdEnableDirectionalResize === "function") {
@@ -1473,6 +1405,8 @@ function jrpdResetIdentDetection() {
         jrpdLatestIdentTs = null;
         jrpdLatestIdentOk = false;
         jrpdLatestIdentNeedsScroll = false;
+        jrpdCancelAutoCollapse();
+        jrpdAutoExpandMutedVid = null;
     } catch (e) {}
 }
 
@@ -1608,6 +1542,8 @@ function jrpdDetectIdentifications(lines) {
                 }
             } catch (e) {}
             jrpdSetLatestIdent(latestTs, !!newMap[latestTs], false);
+            // Auto-pop the panel for any result: matched song or no-match gap.
+            jrpdAutoExpandOnIdentResult();
         }
     } catch (e) {
         console.warn("JRPD: ident detection failed", e);

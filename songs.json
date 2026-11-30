@@ -687,6 +687,12 @@
   "Dancing stars on me!": {
     "artist_orig": "μ's"
   },
+  "Dancing Stars On Me!": {
+    "artist_orig": "μ's"
+  },
+  "Dancing Stars On Me! (Kotori Mix)": {
+    "remap": "Dancing Stars On Me!"
+  },
   "Darling Darling (feat. Natsuki Karin)": {
     "intl": "Darling Darling",
     "artist_orig": "Mellowcle, Natsuki Karin"
@@ -699,6 +705,9 @@
   },
   "DAYBREAK FRONTLINE": {
     "artist_orig": "Vivid BAD SQUAD"
+  },
+  "DAYBREAK FRONTLINE (feat. Azusawa Kohane&Shiraishi An&Shinonome Akito&Aoyagi Toya&Hatsune Miku)": {
+    "remap": "DAYBREAK FRONTLINE"
   },
   "DAYBREAK FRONTLINE (feat. 小豆沢こはね, 白石杏, 東雲彰人, 青柳冬弥 & Hatsune Miku)": {
     "remap": "DAYBREAK FRONTLINE"
@@ -1156,6 +1165,9 @@
   "Grateful allegiance": {
     "artist_orig": "Knights"
   },
+  "Gravity": {
+    "artist_orig": "Water Isolate"
+  },
   "GREATEST": {
     "artist_orig": "音乃瀬奏"
   },
@@ -1479,8 +1491,10 @@
     "artist_orig": "Yukari Tamura"
   },
   "KOKORO Magic \"A to Z\"": {
-    "artist_orig": "Aqours",
-    "intl": "KOKORO Magic “A to Z”"
+    "artist_orig": "Aqours"
+  },
+  "KOKORO Magic \"A to Z\" (高海千歌 Solo Ver.)": {
+    "remap": "KOKORO Magic \"A to Z\""
   },
   "KOKORO NO TAMAGO": {
     "artist_orig": "Buono!"
@@ -1519,6 +1533,9 @@
   "Lamb.": {
     "intl": "",
     "artist_orig": "GARNiDELiA"
+  },
+  "Lasting Light (VoIces Mix)": {
+    "artist_orig": "Syntouch"
   },
   "Laughter That Children Love": {
     "artist_orig": "Zagora ghazal"
@@ -1599,6 +1616,10 @@
   },
   "Lost Umbrella": {
     "artist_orig": "Inaba Cumori"
+  },
+  "Lost Umbrellas": {
+    "intl": "Lost Umbrella",
+    "artist_orig": "Phiec/CATO1948/waif"
   },
   "LOUDEST BUGS": {
     "artist_orig": "紅月, あんさんぶるスターズ!!"
@@ -1929,6 +1950,9 @@
   },
   "MOTTO!!!": {
     "artist_orig": "MORE MORE JUMP!"
+  },
+  "MOTTO!!! (feat. Hanasato Minori&Kiritani Haruka&Momoi Airi&Hinomori Shizuku&Hatsune Miku)": {
+    "remap": "MOTTO!!!"
   },
   "MOTTO!!! (feat. 花里みのり, 桐谷遥, 桃井愛莉, 日野森雫 & 初音ミク)": {
     "remap": "MOTTO!!!"
@@ -2334,7 +2358,6 @@
     "remap": "Positive Dance Time"
   },
   "potatoになっていく": {
-    "intl": "Becoming Potatoes",
     "artist_orig": "ワンダーランズ×ショウタイム"
   },
   "potatoになっていく (feat. 天馬司, 鳳えむ, 草薙寧々, 神代類 & 初音ミク)": {
@@ -3205,6 +3228,10 @@
   "Zombies (Giga Waha Remix)": {
     "remap": "Zombies"
   },
+  "Zonda": {
+    "intl": "Zonda - Original Mix",
+    "artist_orig": "Loui Fernandez, Lestat"
+  },
   "Çam Kolonyası": {
     "artist_orig": "Onur Akın"
   },
@@ -3888,6 +3915,9 @@
     "artist_orig": "Pastel*Palettes"
   },
   "もぎゅっと\"love\"で接近中!": {
+    "artist_orig": "μ's"
+  },
+  "もぎゅっと“love”で接近中!": {
     "artist_orig": "μ's"
   },
   "もってけ!セーラーふく": {
@@ -5078,6 +5108,10 @@
   "ハイドアンド·シーク": {
     "intl": "Hide And Seek"
   },
+  "ハイドレンジア": {
+    "artist_orig": "LonePi",
+    "intl": "Hydrangea"
+  },
   "ハイファイレイヴァー": {
     "artist_orig": "EasyPop"
   },
@@ -6048,7 +6082,6 @@
     "artist_orig": "CANDY TUNE"
   },
   "偽物人間40号": {
-    "intl": "Nisemononinngen40gou",
     "artist_orig": "¿?shimon"
   },
   "偽物人間40号 (self cover)": {
@@ -6307,6 +6340,13 @@
     "artist_orig": "南ことり, 小泉花陽 & μ's",
     "intl": "Kokuhaku Biyori, desu!"
   },
+  "告白日和、です！": {
+    "artist_orig": "南ことり, 小泉花陽",
+    "intl": "Kokuhaku Biyori, desu!"
+  },
+  "告白日和、です！ (告白日和！)": {
+    "remap": "告白日和、です！"
+  },
   "咏春": {
     "artist_orig": "Seven combination"
   },
@@ -6545,6 +6585,9 @@
     "artist_orig": "R Sound Design",
     "intl": "Imperial Girl"
   },
+  "帝国少女 (feat. 小豆沢こはね&白石杏&初音ミク)": {
+    "remap": "帝国少女"
+  },
   "常夏☆サンシャイン": {
     "intl": "Tokonatsu☆Sunshine",
     "artist_orig": "澁谷かのん, 唐 可可, 嵐 千砂都 & 平安名すみれ"
@@ -6637,6 +6680,9 @@
   "恋になりたいAQUARIUM (Unplugged Rock Ver.)": {
     "artist_orig": "Aqours"
   },
+  "恋になりたいAQUARIUM (桜内梨子 Solo Ver.)": {
+    "remap": "恋になりたいAQUARIUM"
+  },
   "恋のチュートリアル": {
     "artist_orig": "Liella!",
     "intl": "Koi no Tutorial"
@@ -6674,6 +6720,10 @@
   "恋華-Lovers Flower-": {},
   "恋餃子": {
     "artist_orig": "STAiNY"
+  },
+  "恥は人生のかきすて": {
+    "artist_orig": "百生吟子、徒町小鈴、安養寺姫芽（蓮ノ空女学院スクールアイドルクラブ 104期生）",
+    "intl": "Haji wa Jinsei no Kakisute"
   },
   "悔やむと書いてミライ": {
     "intl": "Kuyamu To Kaite Mirai",
@@ -6776,6 +6826,16 @@
   "承認欲求": {
     "artist_orig": "櫻坂46",
     "intl": "Shoninyokkyu"
+  },
+  "抜錨": {
+    "intl": "Weigh anchor",
+    "artist_orig": "Leo/need"
+  },
+  "抜錨 (feat. 星乃一歌&天馬咲希&望月穂波&日野森志歩&巡音ルカ)": {
+    "remap": "抜錨"
+  },
+  "抜錨 / ナナホシ管弦楽団 -Cover-": {
+    "artist_orig": "samurosauro"
   },
   "拼接遗憾2.0": {
     "artist_orig": "洛天依Official, 见过夏天P, Maria"
