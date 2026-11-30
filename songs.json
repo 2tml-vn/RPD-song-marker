@@ -152,6 +152,9 @@
   "Aqours Pirates Desire (小原鞠莉 Solo Ver.)": {
     "remap": "Aqours Pirates Desire"
   },
+  "Aqours Pirates Desire (津島善子 Solo Ver.)": {
+    "remap": "Aqours Pirates Desire"
+  },
   "Armageddon": {
     "artist_orig": "aespa"
   },
@@ -832,6 +835,9 @@
   "DREAMY COLOR": {
     "artist_orig": "Aqours"
   },
+  "DREAMY COLOR (Kanan Matsuura Solo Version)": {
+    "remap": "DREAMY COLOR"
+  },
   "DRIP": {
     "artist_orig": "BABYMONSTER"
   },
@@ -1417,6 +1423,9 @@
   "Jump Into the New World": {
     "artist_orig": "Liella!"
   },
+  "Jump up HIGH!!": {
+    "artist_orig": "Aqours"
+  },
   "JUST MY ジンセイ": {
     "artist_orig": "ネコプラpixx."
   },
@@ -1678,6 +1687,9 @@
   "Love U my friends (Off Vocal)": {
     "remap": "Love U my friends"
   },
+  "Love U my friends - Off Vocal": {
+    "remap": "Love U my friends"
+  },
   "Love wing bell": {
     "artist_orig": "μ's"
   },
@@ -1845,6 +1857,9 @@
   },
   "Mermaid festa vol.1": {
     "artist_orig": "μ's"
+  },
+  "Mermaid festa vol.1 - ELI Mix": {
+    "remap": "Mermaid festa vol.1"
   },
   "Message of a Rainbow": {
     "artist_orig": "せな/ななせ"
@@ -2091,6 +2106,9 @@
     "artist_intl": "",
     "remap": ""
   },
+  "Next SPARKLING!!": {
+    "artist_orig": "Aqours"
+  },
   "Night": {
     "artist_orig": "KORVV"
   },
@@ -2150,6 +2168,9 @@
   },
   "Now": {
     "artist_orig": "Trouble Maker"
+  },
+  "Now or Never": {
+    "artist_orig": "蓮ノ空女学院スクールアイドルクラブ"
   },
   "Nubes": {
     "artist_orig": "Diego Pulgarin"
@@ -2621,6 +2642,9 @@
   },
   "Shooting Voice!!": {
     "artist_orig": "Liella!"
+  },
+  "Shooting Voice!! - Off Vocal": {
+    "remap": "Shooting Voice!!"
   },
   "Side Quest King": {
     "artist_orig": "HOYO-MiX & Jam Hsiao"
@@ -3728,6 +3752,9 @@
     "intl": "Nando datte YAKUSOKU!",
     "artist_orig": "Aqours"
   },
+  "なんどだって約束！ (Solo Ver.) - Solo Ver.": {
+    "remap": "なんどだって約束！"
+  },
   "にぎにぎにじたうん!": {
     "intl": "Niginigi Nijitown!",
     "artist_orig": "にじさんじ & 周央サンゴ",
@@ -3989,7 +4016,6 @@
     "intl": "Wai Wai Wai Waiwaiwai!"
   },
   "わーいわいわい わいわいわい！": {
-    "intl": "Waaai Wai Wai Wai Wai Wai!",
     "artist_orig": "わいわいわい"
   },
   "アイのシナリオ": {
@@ -4372,7 +4398,8 @@
     "intl": "KIZUNA MUSIC♪"
   },
   "キセキヒカル": {
-    "intl": "Kiseki Hikaru"
+    "intl": "Kiseki Hikaru",
+    "artist_orig": "Aqours"
   },
   "キミと××××したいだけ": {
     "intl": "Just Wanna xxxx With You",
@@ -5369,6 +5396,10 @@
   "ファタール - Fatal": {
     "remap": "ファタール"
   },
+  "ファボタージュ": {
+    "intl": "FAVOTAGE",
+    "artist_orig": "You Watanabe, Yoshiko Tsushima, Ruby Kurosawa"
+  },
   "ファンサ": {
     "intl": "Fansa",
     "artist_orig": "mona"
@@ -5690,6 +5721,13 @@
     "intl": "Yume no Tobira",
     "artist_orig": "μ's"
   },
+  "ユメノトビラ (TVアニメ『ラブライブ!』第3話挿入歌)": {
+    "remap": "ユメノトビラ"
+  },
+  "ユメワズライ": {
+    "artist_orig": "スリーズブーケ",
+    "intl": "Yume Wazurai"
+  },
   "ユメヲカケル!": {
     "intl": "Run for Our Dream!",
     "artist_orig": "ウマ娘 プリティーダービー",
@@ -5963,6 +6001,10 @@
   "不幸人間強制収容所": {
     "artist_orig": "重音テト/DANZI"
   },
+  "不思議と君とライブラリー": {
+    "artist_orig": "Cerise Bouquet",
+    "intl": "Fushigi to Kimi to Library"
+  },
   "不眠之夜": {
     "artist_orig": "张杰 & HOYO-MiX"
   },
@@ -6139,7 +6181,8 @@
     "remap": ""
   },
   "全速ドリーマー": {
-    "intl": "Zensoku Dreamer"
+    "intl": "Zensoku Dreamer",
+    "artist_orig": "虹ヶ咲学園スクールアイドル同好会"
   },
   "六兆年と一夜物語": {
     "intl": "Roku Chounen To Ichiya Monogatari",
@@ -6302,6 +6345,9 @@
   "君のこころは輝いてるかい?": {
     "intl": "Kimi no Kokoro wa Kagayaiteru kai?",
     "artist_orig": "Aqours"
+  },
+  "君のこころは輝いてるかい? (你的心灵是否光芒闪耀？)": {
+    "remap": "君のこころは輝いてるかい?"
   },
   "君の瞳を巡る冒険": {
     "artist_orig": "Aqours",
@@ -6969,6 +7015,9 @@
   "未熟DREAMER": {
     "artist_orig": "Aqours"
   },
+  "未熟DREAMER[第9話挿入歌(TVサイズ)]": {
+    "remap": "未熟DREAMER"
+  },
   "来来☆2winkイリュージョン": {
     "intl": "Rairai 2wink Illusion",
     "artist_orig": "2wink, あんさんぶるスターズ!!"
@@ -7166,6 +7215,10 @@
   "真・運命 (曽野舜太&山中柔太朗)": {
     "artist_orig": "M!LK",
     "intl": "Maji Destiny"
+  },
+  "真夏は誰のモノ？": {
+    "intl": "Manatsu wa Dare no Mono?",
+    "artist_orig": "小宮 有紗、降幡 愛"
   },
   "眩耀夜行": {
     "artist_orig": "スリーズブーケ",

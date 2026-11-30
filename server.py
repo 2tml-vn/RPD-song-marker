@@ -18,8 +18,13 @@ from typing import Optional, Dict, Any, List
 
 from aiohttp import web
 
-from config import PORT, SONG_OVERRIDES_FILE, EDITOR_PATH, RUNS_DIR
-from audio_utils import format_display_name, format_timestamp_for_youtube
+from config import PORT, SONG_OVERRIDES_FILE, EDITOR_PATH, RUNS_DIR, runtime
+from audio_utils import (
+    format_display_name,
+    format_timestamp_for_youtube,
+    is_bilibili_video_id,
+    append_bili_source_footer,
+)
 from song_db import SONG_OVERRIDES, save_song_overrides, load_song_overrides, _atomic_write_json
 
 # Note: load_song_overrides() is called by the main script, not here
@@ -261,7 +266,8 @@ async def handle_status(request: web.Request) -> web.Response:
 
         response = {
             "status_msg": status_msg,
-            "is_review_mode": state.is_session_done
+            "is_review_mode": state.is_session_done,
+            "is_bilibili": is_bilibili_video_id(runtime.VIDEO_ID),
         }
         return await _json_response(response)
     except Exception as e:
@@ -295,6 +301,34 @@ async def handle_results_file(request: web.Request) -> web.Response:
         logger.warning(f"[RESULTS_FILE] Unexpected error: {e}")
 
     return await _json_response(result)
+
+
+async def handle_append_bili_meta(request: web.Request) -> web.Response:
+    """Append the Bilibili source block to the active session's results.txt.
+
+    Idempotent: a second click (or the final-exit flush) never duplicates it.
+    Works on resumed/finished sessions too - state.results_file_path and
+    runtime.VIDEO_ID are both set at startup by label_marks_complete.main().
+    """
+    if not state.results_file_path:
+        return await _json_response(
+            {"status": "error", "ok": False, "added": False,
+             "msg": "no active results file"})
+    try:
+        def _do_append():
+            with _STATE_FILES_LOCK:
+                return append_bili_source_footer(
+                    Path(state.results_file_path), runtime.VIDEO_ID)
+
+        result = await asyncio.to_thread(_do_append)
+        if result["added"]:
+            logger.info(f"[META] Source footer appended via panel: {state.results_file_path}")
+        return await _json_response({"status": "ok" if result["ok"] else "error",
+                                    **result})
+    except Exception as e:
+        logger.warning(f"[META] Panel source-footer request failed: {e}")
+        return await _json_response(
+            {"status": "error", "ok": False, "added": False, "msg": str(e)})
 
 
 async def handle_open_editor(request: web.Request) -> web.Response:
@@ -1916,6 +1950,7 @@ def create_app() -> web.Application:
     app.router.add_get('/add_mark', handle_add_mark)
     app.router.add_get('/status', handle_status)
     app.router.add_get('/results_file', handle_results_file)
+    app.router.add_get('/append_bili_meta', handle_append_bili_meta)
     app.router.add_get('/review_done', handle_review_done)
     app.router.add_get('/open_editor', handle_open_editor)
     app.router.add_get('/close_review', handle_close_review)

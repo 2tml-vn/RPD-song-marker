@@ -28,6 +28,15 @@ function reviewFetch(url, options) {
     return fetchFn(url, options);
 }
 
+// ---- Bilibili source-info button (only shown for Bilibili sessions) ----
+let jrpdBiliSourceBtn = null;
+
+function updateBiliSourceButton() {
+    if (!jrpdBiliSourceBtn) return;
+    jrpdBiliSourceBtn.style.display =
+        (typeof jrpdIsBilibiliSession !== "undefined" && jrpdIsBilibiliSession) ? "" : "none";
+}
+
 // ---- Start button: launches the pipeline via the jrpd:// protocol handler ----
 // Windows maps jrpd:// to D:\rpd\jrpd_protocol.py (see setup_protocol.bat),
 // which runs label_marks_complete.py in a console window. The page itself is
@@ -1155,6 +1164,29 @@ function createResultsPanel() {
             .catch(() => showToast("Failed to open editor (server not reachable?)", "#f44336"));
     };
     secondaryControls.appendChild(openEditorBtn);
+
+    const biliSourceBtn = document.createElement("button");
+    biliSourceBtn.textContent = "📎 Source info";
+    biliSourceBtn.title = "Append the Bilibili source metadata block to results.txt (once)";
+    biliSourceBtn.style.cssText = "padding: 2px 6px; background: #0f3460; color: #eee; border: 1px solid #444; border-radius: 3px; cursor: pointer; font-size: 11px;";
+    biliSourceBtn.onclick = () => {
+        reviewFetch(getReviewServerUrl() + "/append_bili_meta")
+            .then(r => r.json())
+            .then(data => {
+                if (data.status === "ok" && data.added) {
+                    showToast("Source info added to results.txt", "#2e7d32");
+                    if (typeof fetchResultsFile === "function") fetchResultsFile({ forceFullRender: true });
+                } else if (data.status === "ok") {
+                    showToast("Source info already present", "#1565c0");
+                } else {
+                    showToast(data.msg || "Failed to add source info", "#f44336");
+                }
+            })
+            .catch(() => showToast("Failed to reach server", "#f44336"));
+    };
+    secondaryControls.appendChild(biliSourceBtn);
+    jrpdBiliSourceBtn = biliSourceBtn;
+    updateBiliSourceButton();
 
     const doneBtn = document.createElement("button");
     doneBtn.textContent = "Done";

@@ -5,6 +5,9 @@ Handles audio processing, text cleaning, and display formatting.
 import re
 import queue
 import json
+import html
+import uuid
+import datetime as _datetime
 import shutil
 import socket
 import ssl
@@ -671,7 +674,7 @@ def _bili_open(url: str, extra_headers: dict | None = None, timeout: float = 10.
     if extra_headers:
         headers.update(extra_headers)
     req = urllib.request.Request(url, headers=headers)
-    global _BILI_SSL_CTX
+    global _BILI_SSL_CTX, _BILI_SSL_UNVERIFIED
     try:
         if url.lower().startswith("https:"):
             return urllib.request.urlopen(
@@ -1014,6 +1017,141 @@ def _bili_get_video_duration(video_id: str) -> int:
     except (OSError, ValueError, KeyError, TypeError) as e:
         logger.debug("[DL] Bilibili duration API call failed: %s", e)
         return 0
+
+
+def is_bilibili_video_id(video_id: str) -> bool:
+    """True when a session key refers to a Bilibili video.
+
+    Mirrors normalize_video_url()'s heuristics: BV/av ids and non-11-digit
+    numeric ids are Bilibili; an 11-char alphanumeric id is a YouTube id.
+    """
+    if not video_id:
+        return False
+    base, _part = split_bilibili_part(str(video_id).strip())
+    if base.startswith("BV") and len(base) >= 10:
+        return True
+    if base.startswith("av") and base[2:].isdigit():
+        return True
+    if base.isdigit() and len(base) != 11:
+        return True
+    return False
+
+
+def get_bilibili_video_meta(video_id: str):
+    """Fetch source metadata for a Bilibili video from /x/web-interface/view.
+
+    Multi-part session keys (BVxxx_p2) resolve against the base video.
+    Returns {"url", "uploader", "date", "title"} or None on any failure.
+    """
+    if not is_bilibili_video_id(video_id):
+        return None
+    base, _part = split_bilibili_part(str(video_id).strip())
+    if base.startswith("BV"):
+        params = {"bvid": base}
+    elif base.startswith("av"):
+        params = {"aid": base[2:]}
+    else:
+        params = {"aid": base}
+    q = urllib.parse.urlencode(params)
+    url = f"{_BILI_API}/x/web-interface/view?{q}"
+    referer = f"https://www.bilibili.com/video/{base}"
+    # /x/web-interface/view rejects bare requests with HTTP 412 unless a
+    # visitor cookie is present (the /x/player/* download APIs don't care).
+    # No login cookie is needed - a fresh anonymous buvid3 is enough.
+    for attempt in range(2):
+        extra_headers = {
+            "Referer": referer,
+            "Cookie": f"buvid3={uuid.uuid4()}infoc",
+        }
+        try:
+            with _bili_open(url, extra_headers=extra_headers, timeout=10) as resp:
+                j = json.loads(resp.read())
+            break
+        except urllib.error.HTTPError as e:
+            if e.code == 412 and attempt == 0:
+                logger.debug("[META] Bilibili view API 412; retrying with fresh buvid3")
+                continue
+            logger.debug("[META] Bilibili view API call failed: %s", e)
+            return None
+        except (OSError, ValueError, KeyError, TypeError) as e:
+            logger.debug("[META] Bilibili view API call failed: %s", e)
+            return None
+    try:
+        if j.get("code") != 0:
+            logger.debug("[META] Bilibili view API rejected (code %s %s)",
+                         j.get("code"), j.get("message"))
+            return None
+        data = j.get("data") or {}
+        title = data.get("title") or ""
+        uploader = (data.get("owner") or {}).get("name") or ""
+        pubdate = int(data.get("pubdate") or 0)
+        if not title or not uploader or pubdate <= 0:
+            logger.debug("[META] Bilibili view API returned incomplete metadata")
+            return None
+        # Bilibili timestamps are China time (UTC+8).
+        date = _datetime.datetime.fromtimestamp(
+            pubdate, _datetime.timezone(_datetime.timedelta(hours=8))
+        ).strftime("%Y-%m-%d")
+        return {
+            "url": f"bilibili.com/video/{base}",
+            "uploader": uploader,
+            "date": date,
+            "title": html.unescape(title),
+        }
+    except (ValueError, KeyError, TypeError) as e:
+        logger.debug("[META] Bilibili view API metadata malformed: %s", e)
+        return None
+
+
+def format_bilibili_source_footer(meta) -> str:
+    """Render the source block appended at the bottom of results.txt.
+
+    A leading blank line separates the block from the last song row; a
+    blank line separates the three metadata lines from the video title.
+    """
+    if not meta:
+        return ""
+    return (
+        f"\nOriginal Bilibili Video: {meta['url']}\n"
+        f"Original Uploader: {meta['uploader']}\n"
+        f"Original Date Uploaded: {meta['date']}\n"
+        f"\n{meta['title']}\n"
+    )
+
+
+def append_bili_source_footer(results_path, video_id) -> dict:
+    """Append the Bilibili source block to results.txt at most once.
+
+    Returns {"ok": bool, "added": bool, "msg": str}. Never raises: an
+    unavailable API or unreadable file yields ok=False with a reason.
+    """
+    if not is_bilibili_video_id(video_id):
+        return {"ok": False, "added": False, "msg": "not a Bilibili video"}
+    path = Path(results_path)
+    try:
+        text = path.read_text(encoding="utf-8") if path.exists() else ""
+    except OSError as e:
+        return {"ok": False, "added": False, "msg": f"cannot read results.txt: {e}"}
+    if any(line.startswith("Original Bilibili Video:")
+           for line in text.splitlines()):
+        return {"ok": True, "added": False, "msg": "already present"}
+    footer = format_bilibili_source_footer(get_bilibili_video_meta(video_id))
+    if not footer:
+        return {"ok": False, "added": False,
+                "msg": "Bilibili metadata unavailable"}
+    # Always exactly one blank line between the last song row and the block.
+    if not text:
+        payload = footer.lstrip("\n")
+    elif text.endswith("\n"):
+        payload = footer
+    else:
+        payload = "\n" + footer
+    try:
+        with path.open("a", encoding="utf-8", newline='') as f:
+            f.write(payload)
+    except OSError as e:
+        return {"ok": False, "added": False, "msg": f"cannot write results.txt: {e}"}
+    return {"ok": True, "added": True, "msg": "added"}
 
 
 def _bili_probe_candidates(urls: list, health: _BiliHostHealth):

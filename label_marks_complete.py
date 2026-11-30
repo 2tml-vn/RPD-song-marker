@@ -36,7 +36,12 @@ from shazamio import Shazam
 # Import our modules
 from config import PORT, RUNS_DIR, runtime
 import shared_utils
-from audio_utils import ensure_audio, format_timestamp_for_youtube
+from audio_utils import (
+    ensure_audio,
+    format_timestamp_for_youtube,
+    is_bilibili_video_id,
+    append_bili_source_footer,
+)
 from song_db import load_all_databases
 from identifier import identify_song
 from server import start_server
@@ -137,6 +142,25 @@ async def main():
     server.state.audio_path = str(audio_path)
     server.state.snippets_dir = str(snippets_dir)
 
+    footer_written = False
+
+    def finalize_results_file():
+        """Last on-disk flush: save all rows, then append the Bilibili source footer once."""
+        nonlocal footer_written
+        save_state()
+        if footer_written or not is_bilibili_video_id(runtime.VIDEO_ID):
+            return
+        try:
+            with server._STATE_FILES_LOCK:
+                result = append_bili_source_footer(youtube_out, runtime.VIDEO_ID)
+            if result["added"]:
+                footer_written = True
+                logger.info(f"[META] Appended Bilibili source footer to {youtube_out.name}")
+            elif not result["ok"]:
+                logger.warning(f"[META] Bilibili source footer skipped: {result['msg']}")
+        except Exception as e:
+            logger.warning(f"[META] Could not append Bilibili source footer: {e}")
+
     def save_state():
         """Save current progress to disk."""
         try:
@@ -210,7 +234,7 @@ async def main():
     while True:
         if server.state.quit_requested:
             logger.info("[QUIT] Session quit via review panel. Audio deleted; txt/json kept. Exiting.")
-            save_state()
+            finalize_results_file()
             worker_task.cancel()
             break
         sorted_keys = sorted(server.state.results.keys(), key=shared_utils.parse_ts)
@@ -261,7 +285,7 @@ async def main():
             # Flush on every review-mode exit (Done / Copy / Quit): panel edits
             # commit to progress.json immediately now, but this guarantees the
             # final on-disk pair always matches the last panel state.
-            save_state()
+            finalize_results_file()
             kind = server.state.review_done_kind
             if kind == "quit":
                 logger.info("[QUIT] Session quit via review panel. Audio deleted; txt/json kept. Exiting.")

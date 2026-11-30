@@ -308,6 +308,13 @@
                     // Start button follows the live connection state
                     if (typeof updateStartBtn === "function") updateStartBtn(true);
 
+                    // Show the panel's Bilibili source-info button only for
+                    // Bilibili sessions (server knows the active video id).
+                    if (typeof jrpdIsBilibiliSession !== "undefined") {
+                        jrpdIsBilibiliSession = !!data.is_bilibili;
+                    }
+                    if (typeof updateBiliSourceButton === "function") updateBiliSourceButton();
+
                     // Review Mode Detection
                     if (data.is_review_mode && !isReviewMode) {
                         isReviewMode = true;

@@ -23,6 +23,7 @@ let lastStatusMsg = "";
 let currentGapStart = -1;
 let currentGapEnd = -1;
 let isReviewMode = false;
+let jrpdIsBilibiliSession = false; // current session is a Bilibili video (from /status)
 let reviewLastMtime = 0;
 let reviewLoopActive = false;
 let reviewActiveGapTs = null;
