@@ -1,12 +1,7 @@
 import math
-import re
 import logging
 
 logger = logging.getLogger("JRPD")
-
-# Pre-compiled regex patterns for performance
-_SONG_ENTRY_SPLIT_PATTERN = re.compile(r'\s+[\-\–\—\－]\s+')
-_CV_IN_PARENS_PATTERN = re.compile(r'\s*\((?:[^()]|\([^()]*\))*[Cc][Vv](?:[^()]|\([^()]*\))*\)')
 
 # Duration of each sliding window in seconds (10 seconds)
 WINDOW_DURATION = 10.0
@@ -79,38 +74,6 @@ def clean_title(t):
     if not t:
         return ""
     return t
-
-
-def format_song_entry(song_info):
-    """
-    Format a song entry by splitting on separator and cleaning artist.
-
-    Args:
-        song_info: Song info string in format "Title - Artist"
-
-    Returns:
-        Formatted song string
-    """
-    if not song_info:
-        return ""
-
-    try:
-        parts = _SONG_ENTRY_SPLIT_PATTERN.split(song_info)
-        if len(parts) >= 2:
-            title = " - ".join(parts[:-1])
-            artist = parts[-1]
-
-            # Remove anything in () that contains "CV" (case-insensitive)
-            # Handles potential nested parens
-            artist = _CV_IN_PARENS_PATTERN.sub('', artist)
-
-            return f"{title} - {artist}"
-    except re.error as e:
-        logger.error(f"Regex error in format_song_entry: {e}")
-    except Exception as e:
-        logger.error(f"Unexpected error in format_song_entry: {e}")
-
-    return song_info
 
 
 def get_optimal_sliding_windows(gap_size: float) -> list:

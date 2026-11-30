@@ -91,11 +91,15 @@ def load_all_databases():
     load_song_overrides()
 
 
-def lookup_song_override(title, artist=None):
+def lookup_song_override(title, artist=None, check_artist=True):
     """
     Exact-match lookup by original name (key) or intl name.
     Returns (orig_key, data_dict) or (None, None).
     If see_artist=True, only matches if artist matches artist_orig or artist_intl.
+    Pass check_artist=False to bypass that gate: an explicit remap already
+    asserts that the source and target are the same song, so the target's
+    artist restriction must not reject it (feat./remix variants naturally
+    report an artist different from the canonical entry's).
     """
     found_key = None
     found_data = None
@@ -108,7 +112,7 @@ def lookup_song_override(title, artist=None):
         found_key = _INTL_INDEX[title]
         found_data = SONG_OVERRIDES[found_key]
 
-    if found_data and found_data.get('see_artist'):
+    if found_data and found_data.get('see_artist') and check_artist:
         # Must match artist
         stored_artists = [found_data.get('artist_orig'), found_data.get('artist_intl')]
         if artist and any(a and a == artist for a in stored_artists):

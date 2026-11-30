@@ -414,7 +414,6 @@ def _run_yt_dlp(cmd: list, timeout: int = 300):
     return SimpleNamespace(returncode=returncode, stdout=combined, stderr=combined)
 
 # Pre-compiled regex patterns for performance
-_MULTI_SPACE_PATTERN = re.compile(r' +')
 _DISPLAY_OPTIONAL_PATTERN = re.compile(r'\[([^\]]*)\]')
 _DISPLAY_VAR_PATTERN = re.compile(r'\{(\w+)\}')
 
@@ -445,8 +444,7 @@ def format_display_name(ori_song, int_song=None, ori_artist=None, int_artist=Non
     result = _DISPLAY_OPTIONAL_PATTERN.sub(replace_optional, DISPLAY_FORMAT)
     for var_name, val in variables.items():
         result = result.replace('{' + var_name + '}', val)
-    # Collapse multiple consecutive spaces into one
-    result = _MULTI_SPACE_PATTERN.sub(' ', result)
+    # Values are used verbatim: do not collapse spaces inside titles/artists.
     return result.strip()
 
 

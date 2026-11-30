@@ -2295,16 +2295,13 @@ function updateReviewActiveButton(activeTs) {
 }
 
 async function showEditSongFormForRow(timestamp, songDisplay) {
-    // Parse the display string to prefill the form
-    const displayParts = songDisplay.split(" - ");
-    const songPart = displayParts[0] || "";
-    const artistPart = displayParts[1] || "";
-
     // Resolve the row's display back to its true registration key.
     // Keys are raw engine titles now, so the display cannot be reliably parsed
-    // here — ask the server to reverse-match (exact match over all known keys,
-    // paren-strip-fallback otherwise).
-    let songKey = songPart.trim();
+    // here — ask the server to reverse-match. If there is no linked entry, do
+    // NOT fall back to a display-derived key: the edit modal would open with a
+    // nonexistent key (empty fields) and any rename would fail with
+    // "key not found in songs.json".
+    let songKey = null;
     try {
         const resp = await reviewFetch(`${getReviewServerUrl()}/song_key_from_display?ts=${encodeURIComponent(timestamp)}&display=${encodeURIComponent(songDisplay.trim())}`);
         if (resp.ok) {
@@ -2312,7 +2309,11 @@ async function showEditSongFormForRow(timestamp, songDisplay) {
             if (data && data.key) songKey = data.key;
         }
     } catch (e) {
-        console.warn("JRPD: song_key_from_display failed, using display-derived key", e);
+        console.warn("JRPD: song_key_from_display failed", e);
+    }
+    if (!songKey) {
+        showToast("This row isn't linked to a songs.json entry — use the song list panel to edit it.", "#c62828");
+        return;
     }
 
     // Create overlay modal for editing (show loading state)

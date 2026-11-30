@@ -146,7 +146,9 @@ async def main():
             server.save_progress_file()
             out_lines = []
             for m in sorted(server.state.results.keys(), key=shared_utils.parse_ts):
-                val = shared_utils.format_song_entry(server.state.results[m])
+                # Values are stored/displayed verbatim — no CV stripping or
+                # artist-name normalization.
+                val = server.state.results[m]
                 if val == "Unidentified":
                     val = ""
                 # Preserve manual-review flags as a trailing marker
@@ -227,7 +229,7 @@ async def main():
             logger.info(f"[TARGET] {target} (Gap: {gap:.1f}s)")
             found_name = await identify_song(shazam, shazam_en, audio_path, current_sec, gap, snippets_dir, (idx + 1 == len(sorted_keys)), target)
             if target in server.state.results:
-                server.state.results[target] = shared_utils.format_song_entry(found_name) if found_name != "Unidentified" else "Unidentified"
+                server.state.results[target] = found_name if found_name != "Unidentified" else "Unidentified"
                 if found_name != "Unidentified":
                     server._note_row_key(target, display=server.state.results[target])
                 save_state()

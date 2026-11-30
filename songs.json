@@ -21,7 +21,6 @@
     "artist_orig": "Gene Tolyshev"
   },
   "1000年生きてる": {
-    "intl": "living millennium",
     "artist_orig": "ワンダーランズ×ショウタイム"
   },
   "1000年生きてる (feat. 天馬司, 鳳えむ, 草薙寧々, 神代類 & 巡音ルカ)": {
@@ -116,6 +115,9 @@
   "AIAIAI": {
     "artist_orig": "Kizuna AI"
   },
+  "AIAIAI (feat. 中田ヤスタカ)": {
+    "artist_orig": "Kizuna AI"
+  },
   "Air Mata Perasaan yang Tak Tersampaikan": {
     "artist_orig": "JKT48"
   },
@@ -145,6 +147,9 @@
     "artist_orig": "Aqours"
   },
   "Aqours Pirates Desire (Off Vocal)": {
+    "remap": "Aqours Pirates Desire"
+  },
+  "Aqours Pirates Desire (小原鞠莉 Solo Ver.)": {
     "remap": "Aqours Pirates Desire"
   },
   "Armageddon": {
@@ -576,6 +581,9 @@
   "Convenience Love": {
     "artist_orig": "go!go!vanillas"
   },
+  "Cosmospice": {
+    "artist_orig": "Tenma Tsukasa, Tenma Saki, HATSUNE MIKU"
+  },
   "Countach": {
     "artist_orig": "轟はじめ",
     "intl": "",
@@ -908,6 +916,9 @@
   "EZ DO DANCE": {
     "artist_orig": "TRF"
   },
+  "EZ DO DANCE -K.O.P. REMIX- (SUPER OMOTENASHI BEATS vol.1 ver)": {
+    "artist_orig": "増田俊樹 & 武内駿輔"
+  },
   "Fabric": {
     "artist_orig": "Jonas Munk"
   },
@@ -950,6 +961,9 @@
   },
   "Feel This Moment": {
     "artist_orig": "SuperFitness"
+  },
+  "Feelings I Can't Describe": {
+    "artist_orig": "silent collision"
   },
   "Fight for Judge": {
     "artist_orig": "Knights"
@@ -3640,6 +3654,9 @@
     "intl": "It was a very nice June",
     "artist_orig": "25時、ナイトコードで。"
   },
+  "とても素敵な六月でした (feat. 宵崎奏&朝比奈まふゆ&東雲絵名&暁山瑞希&初音ミク)": {
+    "remap": "とても素敵な六月でした"
+  },
   "とりぷるばか": {
     "artist_orig": "ラマーズP"
   },
@@ -3832,6 +3849,9 @@
     "intl": "Miku Miku ni Shite Ageru♪",
     "artist_intl": "",
     "remap": ""
+  },
+  "みくみくにしてあげる♪【してやんよ】": {
+    "artist_orig": "ika"
   },
   "みんなだいすき": {
     "intl": "Minna Daisuki"
@@ -5274,6 +5294,9 @@
   },
   "ビバハピ": {
     "intl": "Viva Happy",
+    "artist_orig": "Mitchie M"
+  },
+  "ビバハピ (feat. 初音ミク)": {
     "artist_orig": "Mitchie M"
   },
   "ビビっとラブ": {
@@ -6724,7 +6747,6 @@
     "artist_orig": "DECO*27"
   },
   "成敗いたAAAAAす!": {
-    "intl": "SEIBAIITAAAAASU!",
     "artist_orig": "ワンダーランズ×ショウタイム"
   },
   "成敗いたAAAAAす! (feat. 天馬司, 鳳えむ, 草薙寧々, 神代類 & 巡音ルカ)": {

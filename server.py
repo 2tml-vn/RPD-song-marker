@@ -282,7 +282,7 @@ async def handle_results_file(request: web.Request) -> web.Response:
             # Fallback to in-memory state.results when results.txt has not been flushed yet
             import shared_utils
             result["lines"] = [
-                f"{m} {shared_utils.format_song_entry(state.results[m]) if state.results[m] not in ('Unidentified', 'Processing...') else (state.results[m] if state.results[m] == 'Processing...' else '')}".rstrip()
+                f"{m} {state.results[m] if state.results[m] not in ('Unidentified', 'Processing...') else (state.results[m] if state.results[m] == 'Processing...' else '')}".rstrip()
                 for m in sorted(state.results.keys(), key=shared_utils.parse_ts)
             ]
             result["mtime"] = 1.0
@@ -467,13 +467,41 @@ async def handle_get_song_data(request: web.Request) -> web.Response:
     return await _json_response(result)
 
 
+# Rows written before the raw-output change had "(CV...)" stripped from the
+# artist. Keep a CV-strip-only normalizer so those legacy rows still reverse-map
+# to their key. New rows are written verbatim and match without this shim.
+_LEGACY_CV_IN_PARENS_PATTERN = re.compile(
+    r'\s*\((?:[^()]|\([^()]*\))*[Cc][Vv](?:[^()]|\([^()]*\))*\)'
+)
+_LEGACY_MULTI_SPACE_PATTERN = re.compile(r' +')
+
+
+def _legacy_display_for_match(display):
+    """Normalize a display string the way legacy rows were written.
+
+    Mirrors the old artist CV cleanup plus the old space collapsing, used only
+    for reverse-matching existing results.txt rows. Output text is never
+    normalized — new rows are written verbatim.
+    """
+    if not display:
+        return display
+    parts = display.split(' - ')
+    if len(parts) < 2:
+        return display
+    title = ' - '.join(parts[:-1])
+    artist = _LEGACY_CV_IN_PARENS_PATTERN.sub('', parts[-1])
+    return _LEGACY_MULTI_SPACE_PATTERN.sub(' ', f"{title} - {artist}")
+
+
 def _exact_display_to_key(display):
     """Exact reverse match: rebuild each known key's display and compare.
 
     Returns the owning key or None. (Keys are raw engine titles now, so a row
     display like "A (something) (EN name) - artist" can't be parsed from text;
-    the display format belongs to the server.)
+    the display format belongs to the server.) Both sides go through the
+    legacy CV-strip shim so old stripped rows still map to the right key.
     """
+    display_key = _legacy_display_for_match(display)
     stores = (SONG_OVERRIDES,)
     for store in stores:
         for key, data in store.items():
@@ -487,7 +515,7 @@ def _exact_display_to_key(display):
                 )
             except Exception:
                 continue
-            if candidate == display:
+            if _legacy_display_for_match(candidate) == display_key:
                 return key
     return None
 
@@ -520,7 +548,8 @@ async def handle_song_key_from_display(request: web.Request) -> web.Response:
 
     1) Row key binding (exact): if progress.json recorded the row's key, it wins.
     2) Exact match: rebuild each known key's display and compare.
-    3) Heuristic fallback: song part before " - ".
+    3) Heuristic fallback: song part before " - ", but only if it is a real
+       registered key. Never fabricate a key from display text.
     """
     ts = (request.query.get('ts') or '').strip()
     bound = state.results_keys.get(ts) if ts else None
@@ -543,7 +572,9 @@ async def handle_song_key_from_display(request: web.Request) -> web.Response:
             if song_part in store:
                 return web.json_response({"key": song_part, "exact": False}, headers=_cors_headers())
 
-    return web.json_response({"key": song_part or None, "exact": False}, headers=_cors_headers())
+    # No linked entry: report no key instead of inventing one from the display
+    # text (which would open an empty edit modal and allow a doomed rename).
+    return web.json_response({"key": None, "exact": False}, headers=_cors_headers())
 
 
 def _row_matches_song_part(song_part, key, known_keys):
@@ -873,13 +904,12 @@ def to_results_file_text(value):
     """
     Render a progress.json results value exactly the way save_state() writes
     it to a results.txt line ("Unidentified"/None -> blank line text,
-    everything else through shared_utils.format_song_entry). Used to compare
-    persisted rows between the two files on resume.
+    everything else verbatim). Used to compare persisted rows between the two
+    files on resume.
     """
     if value is None or value == "Unidentified":
         return ""
-    import shared_utils
-    return shared_utils.format_song_entry(value)
+    return value
 
 
 def merge_results_txt(progress_file: Path, youtube_out: Path) -> int:
@@ -1211,7 +1241,9 @@ async def handle_acr_identify(request: web.Request) -> web.Response:
             candidates_payload = best_raw.get('candidates')
 
         if found:
-            display = shared_utils.format_song_entry(found)
+            # Identified song text is stored verbatim — no CV stripping or
+            # artist-name normalization.
+            display = found
             if state.results_file_path:
                 update_results_line(Path(state.results_file_path), ts, display)
             state.results[ts] = display
