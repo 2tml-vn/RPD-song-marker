@@ -1739,6 +1739,9 @@
   "Love U my friends": {
     "artist_orig": "虹ヶ咲学園スクールアイドル同好会"
   },
+  "Love U my friends (12人 Ver.)": {
+    "remap": "Love U my friends"
+  },
   "Love U my friends (Off Vocal)": {
     "remap": "Love U my friends"
   },
@@ -2087,6 +2090,9 @@
   },
   "Musim Yang Selanjutnya - Tsugi No Season": {
     "remap": "Musim Yang Selanjutnya"
+  },
+  "MY LIST to you!": {
+    "artist_orig": "Aqours"
   },
   "MY STARWAY": {
     "artist_orig": "わか, ふうり & ゆな"
@@ -4020,6 +4026,9 @@
     "artist_orig": "Pastel*Palettes"
   },
   "もぎゅっと\"love\"で接近中!": {
+    "artist_orig": "μ's"
+  },
+  "もぎゅっと\"love\"で接近中！ (Off Vocal)": {
     "artist_orig": "μ's"
   },
   "もぎゅっと“love”で接近中!": {
@@ -7703,6 +7712,9 @@
   "魔法少女とチョコレゐト": {
     "intl": "Magical Girl and Chocolate",
     "artist_orig": "ピノキオピー"
+  },
+  "꿈의 문 (Original by. 러브 라이브! μ's)": {
+    "artist_orig": "별빛 다이어리"
   },
   "뿜뿜": {
     "intl": "Bboom Bboom",
