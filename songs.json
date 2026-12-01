@@ -788,6 +788,9 @@
   "Deep into you": {
     "artist_orig": "Neptu, あんさんぶるスターズ!!"
   },
+  "Deep Resonance": {
+    "artist_orig": "Aqours"
+  },
   "DEEPNESS": {
     "artist_orig": "蓮ノ空女学院スクールアイドルクラブ"
   },
@@ -1563,6 +1566,9 @@
     "artist_orig": "Nura M. Inuwa"
   },
   "KU-RU-KU-RU Cruller!": {
+    "artist_orig": "Aqours"
+  },
+  "Ku-Ru-Ku-Ru Cruller!": {
     "artist_orig": "Aqours"
   },
   "KUKU-RU Cruller!": {
@@ -7228,6 +7234,10 @@
   },
   "永久hours": {
     "artist_orig": "Aqours"
+  },
+  "永遠の一瞬": {
+    "intl": "Eien no Isshun",
+    "artist_orig": "Nijigasaki High School Idol Club"
   },
   "永遠プレッシャー": {
     "artist_orig": "AKB48"

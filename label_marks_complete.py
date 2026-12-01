@@ -39,6 +39,8 @@ import shared_utils
 from audio_utils import (
     ensure_audio,
     format_timestamp_for_youtube,
+    format_bilibili_source_footer,
+    get_bilibili_video_meta,
     is_bilibili_video_id,
     append_bili_source_footer,
 )
@@ -142,43 +144,74 @@ async def main():
     server.state.audio_path = str(audio_path)
     server.state.snippets_dir = str(snippets_dir)
 
-    footer_written = False
+    bili_session = is_bilibili_video_id(runtime.VIDEO_ID)
+    bili_header = ""
+    bili_meta_fetched = False
+
+    def get_bili_header():
+        """Fetch the source block once and reuse it on every rewrite."""
+        nonlocal bili_header, bili_meta_fetched
+        if not bili_session:
+            return ""
+        if not bili_meta_fetched:
+            bili_meta_fetched = True
+            bili_header = format_bilibili_source_footer(
+                get_bilibili_video_meta(runtime.VIDEO_ID))
+            if not bili_header:
+                logger.warning("[META] Bilibili metadata unavailable; source block omitted")
+        return bili_header
 
     def finalize_results_file():
-        """Last on-disk flush: save all rows, then append the Bilibili source footer once."""
-        nonlocal footer_written
+        """Last flush: save rows, ensure the source block, report short gaps."""
         save_state()
-        if footer_written or not is_bilibili_video_id(runtime.VIDEO_ID):
+        if not bili_session:
             return
         try:
             with server._STATE_FILES_LOCK:
                 result = append_bili_source_footer(youtube_out, runtime.VIDEO_ID)
             if result["added"]:
-                footer_written = True
                 logger.info(f"[META] Appended Bilibili source footer to {youtube_out.name}")
             elif not result["ok"]:
                 logger.warning(f"[META] Bilibili source footer skipped: {result['msg']}")
         except Exception as e:
             logger.warning(f"[META] Could not append Bilibili source footer: {e}")
+        try:
+            if server.append_short_gap_report(
+                    youtube_out, list(server.state.results.keys())):
+                logger.info(f"[GAPS] Appended short-gap report to {youtube_out.name}")
+        except Exception as e:
+            logger.warning(f"[GAPS] Could not append short-gap report: {e}")
 
     def save_state():
         """Save current progress to disk."""
         try:
+            # A first row closer than 10s becomes 0:00 before either file is
+            # written, so progress.json and results.txt share the same key.
+            renamed = None
+            if bili_session:
+                renamed = server.normalize_bilibili_first_row(
+                    server.state.results,
+                    server.state.results_keys,
+                    server.state.flagged_ts,
+                )
+                if renamed:
+                    old_ts, new_ts = renamed
+                    insertion_order[:] = [
+                        new_ts if item == old_ts else item
+                        for item in insertion_order
+                    ]
             # progress.json goes through server.save_progress_file() — the same
             # atomic, locked path the review-panel endpoints use — so every
             # exit point (Ctrl+C, panel Quit, Done) leaves the pair in sync.
             server.save_progress_file()
-            out_lines = []
-            for m in sorted(server.state.results.keys(), key=shared_utils.parse_ts):
-                # Values are stored/displayed verbatim — no CV stripping or
-                # artist-name normalization.
-                val = server.state.results[m]
-                if val == "Unidentified":
-                    val = ""
-                # Preserve manual-review flags as a trailing marker
-                if m in server.state.flagged_ts:
-                    val = f"{val} 🚩" if val else "🚩"
-                out_lines.append(f"{m} {val}\n")
+            # Values are stored/displayed verbatim — no CV stripping or
+            # artist-name normalization. server.format_results_lines applies
+            # only the Bilibili file conventions ('-' rows, 0:00 start, 🚩).
+            out_lines = server.format_results_lines(
+                server.state.results, server.state.flagged_ts, bili_session)
+            header = get_bili_header()
+            if header:
+                out_lines.insert(0, header)
             with server._STATE_FILES_LOCK:
                 with youtube_out.open("w", encoding="utf-8", newline='') as f:
                     f.writelines(out_lines)

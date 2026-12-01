@@ -1,4 +1,4 @@
-"""Tests for the Bilibili source footer written at the bottom of results.txt.
+"""Tests for the Bilibili source block written at the top of results.txt.
 
     python -m pytest test_bili_source_footer.py
 
@@ -33,10 +33,11 @@ VIEW_JSON = {
 }
 
 EXPECTED_FOOTER = (
-    "\nOriginal Bilibili Video: bilibili.com/video/BV1VS1gzUEgx\n"
+    TITLE + "\n"
+    "Original Bilibili Video: bilibili.com/video/BV1VS1gzUEgx\n"
     "Original Uploader: 方方_fangfang22\n"
     "Original Date Uploaded: 2026-11-29\n"
-    "\n" + TITLE + "\n"
+    "~~~\n"
 )
 
 
@@ -122,9 +123,9 @@ class TestAppendBiliSourceFooter(unittest.TestCase):
         self.addCleanup(self.tmp.cleanup)
         self.path = Path(self.tmp.name) / "results.txt"
 
-    def test_appends_once_and_is_idempotent(self):
-        self.path.write_text(
-            "0:00 Song A - Artist\n0:34 Song B - Artist\n", encoding="utf-8")
+    def test_prepends_once_and_is_idempotent(self):
+        rows = "0:00 Song A - Artist\n0:34 Song B - Artist\n"
+        self.path.write_text(rows, encoding="utf-8")
         with patch.object(audio_utils, "_bili_open",
                           return_value=_FakeResponse(VIEW_JSON)) as mocked:
             first = audio_utils.append_bili_source_footer(self.path, "BV1VS1gzUEgx")
@@ -133,18 +134,33 @@ class TestAppendBiliSourceFooter(unittest.TestCase):
         self.assertEqual(second, {"ok": True, "added": False, "msg": "already present"})
         mocked.assert_called_once()  # no second API call for an existing footer
         text = self.path.read_text(encoding="utf-8")
+        self.assertEqual(text, EXPECTED_FOOTER + rows)
         self.assertEqual(text.count("Original Bilibili Video:"), 1)
-        self.assertTrue(text.endswith(EXPECTED_FOOTER))
-        self.assertIn("0:34 Song B - Artist\n\nOriginal Bilibili Video:", text)
 
-    def test_missing_trailing_newline_still_gets_blank_separator(self):
+    def test_missing_trailing_newline_keeps_rows(self):
         self.path.write_text("0:00 Song A - Artist", encoding="utf-8")
         with patch.object(audio_utils, "_bili_open",
                           return_value=_FakeResponse(VIEW_JSON)):
             result = audio_utils.append_bili_source_footer(self.path, "BV1VS1gzUEgx")
         self.assertTrue(result["added"])
-        self.assertIn("Artist\n\nOriginal Bilibili Video:",
-                      self.path.read_text(encoding="utf-8"))
+        self.assertEqual(self.path.read_text(encoding="utf-8"),
+                         EXPECTED_FOOTER + "0:00 Song A - Artist\n")
+
+    def test_old_bottom_block_is_migrated_to_top(self):
+        old = (
+            "0:00 Song A - Artist\n\n"
+            "Original Bilibili Video: bilibili.com/video/BV1VS1gzUEgx\n"
+            "Original Uploader: 方方_fangfang22\n"
+            "Original Date Uploaded: 2026-11-29\n\n"
+            f"{TITLE}\n"
+        )
+        self.path.write_text(old, encoding="utf-8")
+        with patch.object(audio_utils, "_bili_open",
+                          return_value=_FakeResponse(VIEW_JSON)):
+            result = audio_utils.append_bili_source_footer(self.path, "BV1VS1gzUEgx")
+        self.assertTrue(result["added"])
+        self.assertEqual(self.path.read_text(encoding="utf-8"),
+                         EXPECTED_FOOTER + "0:00 Song A - Artist\n")
 
     def test_failure_leaves_file_untouched(self):
         original = "0:00 Song A - Artist\n"
