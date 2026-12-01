@@ -137,6 +137,9 @@
   "Angelic Angel": {
     "artist_orig": "μ's"
   },
+  "Angelic Angel (Kotori Mix)": {
+    "remap": "Angelic Angel"
+  },
   "Another World": {
     "artist_orig": "A応P"
   },
@@ -402,6 +405,12 @@
   "BRIGHTEST HEART": {
     "artist_orig": "オグリキャップ"
   },
+  "Brightest Melody": {
+    "artist_orig": "Aqours"
+  },
+  "Brightest Melody【劇場版挿入歌 (MOVIEサイズ)】": {
+    "remap": "Brightest Melody"
+  },
   "Brilliant Smile": {
     "artist_orig": "Switch／逆先 夏目、青葉 つむぎ、春川 宙"
   },
@@ -504,6 +513,9 @@
   },
   "Chankapana - sabi ver.": {
     "artist_orig": "NEWS"
+  },
+  "Chapter Nine": {
+    "artist_orig": "Relax Unwind Meditate"
   },
   "Chase the Light!": {
     "artist_orig": "Fear, and Loathing in Las Vegas"
@@ -1289,6 +1301,9 @@
   "Hop? Stop? Nonstop! - Off Vocal": {
     "remap": "Hop? Stop? Nonstop!"
   },
+  "Hop? Stop? Nonstop!【劇場版挿入歌 (MOVIEサイズ)】": {
+    "remap": "Hop? Stop? Nonstop!"
+  },
   "Horny Money World": {},
   "HOT LIMIT": {
     "artist_orig": "T.M.Revolution",
@@ -1629,6 +1644,12 @@
   },
   "LiMiT STRiKER!": {
     "artist_orig": "iLiFE!"
+  },
+  "Link to the FUTURE": {
+    "artist_orig": "Cerise Bouquet, DOLLCHESTRA, Mira-Cra Park！"
+  },
+  "Link to the FUTURE (Off Vocal)": {
+    "remap": "Link to the FUTURE"
   },
   "Listen And You'll See": {
     "artist_orig": "The Crusaders"
@@ -2172,6 +2193,9 @@
     "artist_orig": "TAK"
   },
   "No brand girls": {
+    "artist_orig": "μ's"
+  },
+  "No brand girls [第11話挿入歌] (TVサイズ)": {
     "artist_orig": "μ's"
   },
   "No Lies": {
@@ -3235,6 +3259,9 @@
   },
   "Wonderful Rush": {
     "artist_orig": "μ's"
+  },
+  "Wonderful Rush - HONOKA Mix": {
+    "remap": "Wonderful Rush"
   },
   "Wonderful Rush - KOTORI Mix": {
     "remap": "Wonderful Rush"
@@ -4859,6 +4886,9 @@
   "スリリング・ワンウェイ": {
     "intl": "Thrilling・One Way",
     "artist_orig": "Aqours"
+  },
+  "スリリング・ワンウェイ (Thrilling One Way)": {
+    "remap": "スリリング・ワンウェイ"
   },
   "スーパースター!!": {
     "artist_orig": "Liella!",
@@ -7407,6 +7437,9 @@
   "繚乱!ビクトリーロード": {
     "intl": "Ryoran! Victory Road",
     "artist_orig": "虹ヶ咲学園スクールアイドル同好会"
+  },
+  "繚乱!ビクトリーロード (Off Vocal)": {
+    "remap": "繚乱!ビクトリーロード"
   },
   "罰ゲーム": {
     "intl": "Batsugame"
