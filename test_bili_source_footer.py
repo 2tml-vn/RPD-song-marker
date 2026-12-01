@@ -1,4 +1,4 @@
-"""Tests for the Bilibili source block written at the top of results.txt.
+"""Tests for the Bilibili source block used in bilibili_results.txt.
 
     python -m pytest test_bili_source_footer.py
 
@@ -7,10 +7,8 @@ The view API is mocked; no network access is needed.
 
 import datetime
 import json
-import tempfile
 import unittest
 import urllib.error
-from pathlib import Path
 from unittest.mock import patch
 
 import audio_utils
@@ -69,7 +67,6 @@ class TestBilibiliSourceFooter(unittest.TestCase):
         })
         self.assertIn("bvid=BV1VS1gzUEgx", mocked.call_args.args[0])
         self.assertNotIn("p=2", mocked.call_args.args[0])
-        # Bilibili's view API requires an anonymous visitor cookie.
         headers = mocked.call_args.kwargs["extra_headers"]
         self.assertIn("buvid3=", headers["Cookie"])
         self.assertTrue(headers["Cookie"].endswith("infoc"))
@@ -114,64 +111,6 @@ class TestBilibiliSourceFooter(unittest.TestCase):
         with patch.object(audio_utils, "_bili_open",
                           return_value=_FakeResponse({"code": -404, "data": None})):
             self.assertIsNone(audio_utils.get_bilibili_video_meta("BV1VS1gzUEgx"))
-
-
-class TestAppendBiliSourceFooter(unittest.TestCase):
-
-    def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(self.tmp.cleanup)
-        self.path = Path(self.tmp.name) / "results.txt"
-
-    def test_prepends_once_and_is_idempotent(self):
-        rows = "0:00 Song A - Artist\n0:34 Song B - Artist\n"
-        self.path.write_text(rows, encoding="utf-8")
-        with patch.object(audio_utils, "_bili_open",
-                          return_value=_FakeResponse(VIEW_JSON)) as mocked:
-            first = audio_utils.append_bili_source_footer(self.path, "BV1VS1gzUEgx")
-            second = audio_utils.append_bili_source_footer(self.path, "BV1VS1gzUEgx")
-        self.assertEqual(first, {"ok": True, "added": True, "msg": "added"})
-        self.assertEqual(second, {"ok": True, "added": False, "msg": "already present"})
-        mocked.assert_called_once()  # no second API call for an existing footer
-        text = self.path.read_text(encoding="utf-8")
-        self.assertEqual(text, EXPECTED_FOOTER + rows)
-        self.assertEqual(text.count("Original Bilibili Video:"), 1)
-
-    def test_missing_trailing_newline_keeps_rows(self):
-        self.path.write_text("0:00 Song A - Artist", encoding="utf-8")
-        with patch.object(audio_utils, "_bili_open",
-                          return_value=_FakeResponse(VIEW_JSON)):
-            result = audio_utils.append_bili_source_footer(self.path, "BV1VS1gzUEgx")
-        self.assertTrue(result["added"])
-        self.assertEqual(self.path.read_text(encoding="utf-8"),
-                         EXPECTED_FOOTER + "0:00 Song A - Artist\n")
-
-    def test_old_bottom_block_is_migrated_to_top(self):
-        old = (
-            "0:00 Song A - Artist\n\n"
-            "Original Bilibili Video: bilibili.com/video/BV1VS1gzUEgx\n"
-            "Original Uploader: 方方_fangfang22\n"
-            "Original Date Uploaded: 2026-11-29\n\n"
-            f"{TITLE}\n"
-        )
-        self.path.write_text(old, encoding="utf-8")
-        with patch.object(audio_utils, "_bili_open",
-                          return_value=_FakeResponse(VIEW_JSON)):
-            result = audio_utils.append_bili_source_footer(self.path, "BV1VS1gzUEgx")
-        self.assertTrue(result["added"])
-        self.assertEqual(self.path.read_text(encoding="utf-8"),
-                         EXPECTED_FOOTER + "0:00 Song A - Artist\n")
-
-    def test_failure_leaves_file_untouched(self):
-        original = "0:00 Song A - Artist\n"
-        self.path.write_text(original, encoding="utf-8")
-        with patch.object(audio_utils, "_bili_open", side_effect=OSError("offline")):
-            result = audio_utils.append_bili_source_footer(self.path, "BV1VS1gzUEgx")
-        self.assertFalse(result["ok"])
-        self.assertEqual(self.path.read_text(encoding="utf-8"), original)
-        non_bili = audio_utils.append_bili_source_footer(self.path, "dQw4w9WgXcQ")
-        self.assertFalse(non_bili["ok"])
-        self.assertEqual(self.path.read_text(encoding="utf-8"), original)
 
 
 if __name__ == "__main__":

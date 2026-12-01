@@ -18,13 +18,12 @@ from typing import Optional, Dict, Any, List
 
 from aiohttp import web
 
+import bili_results
 from config import PORT, SONG_OVERRIDES_FILE, EDITOR_PATH, RUNS_DIR, runtime
 from audio_utils import (
-    BILI_SOURCE_SEPARATOR,
     format_display_name,
     format_timestamp_for_youtube,
     is_bilibili_video_id,
-    append_bili_source_footer,
 )
 from song_db import SONG_OVERRIDES, save_song_overrides, load_song_overrides, _atomic_write_json
 
@@ -35,138 +34,16 @@ logger = logging.getLogger("JRPD")
 # Pre-compiled regex patterns for performance
 _TIMESTAMP_PATTERN = re.compile(r'^(\d+:\d{2}(?::\d{2})?)\s?(.*)')
 
-# Bilibili results.txt conventions: empty rows are marked with a dash, a
-# session whose first mark is >=10s gets a synthetic 0:00 "start" row, and a
-# finish-only block lists consecutive rows less than 10 seconds apart.
-BILI_EMPTY_MARKER = "-"
-BILI_START_LINE = "0:00 start"
-SHORT_GAP_SECONDS = 10.0
-SHORT_GAP_HEADER = "Short gaps (<10s):"
-
-
-def is_bilibili_session() -> bool:
-    """True for the active Bilibili session; YouTube sessions stay unchanged."""
-    return is_bilibili_video_id(runtime.VIDEO_ID)
-
-
-def normalize_bilibili_first_row(results, results_keys=None, flagged_ts=None):
-    """Move a first row closer than 10s to 0:00, keeping its song text.
-
-    Returns (old_ts, new_ts) when a key was renamed, else None. State dicts
-    are updated in place so progress.json and results.txt stay in sync.
-    """
-    if not results:
-        return None
-    import shared_utils
-    first = min(results, key=shared_utils.parse_ts)
-    sec = shared_utils.parse_ts(first)
-    if sec <= 0 or sec >= SHORT_GAP_SECONDS:
-        return None
-    new_ts = shared_utils.format_timestamp_for_youtube(0)
-    if new_ts in results:
-        return None
-    results[new_ts] = results.pop(first)
-    if results_keys is not None and first in results_keys:
-        results_keys[new_ts] = results_keys.pop(first)
-    if flagged_ts is not None and first in flagged_ts:
-        flagged_ts.discard(first)
-        flagged_ts.add(new_ts)
-    return first, new_ts
-
-
-def format_results_lines(results, flagged_ts=None, bilibili=False) -> list:
-    """Render the timestamp rows of results.txt (without the source block).
-
-    Used by save_state() and the /results_file fallback so both agree on the
-    dash placeholder, the synthetic 0:00 start line and 🚩 flag markers.
-    """
-    import shared_utils
-    flagged_ts = flagged_ts or set()
-    keys = sorted(results.keys(), key=shared_utils.parse_ts)
-    out_lines = []
-    for ts in keys:
-        value = results[ts]
-        if value is None or value == "Unidentified" or value == "":
-            value = BILI_EMPTY_MARKER if bilibili else ""
-        if ts in flagged_ts:
-            value = f"{value} 🚩" if value else "🚩"
-        out_lines.append(f"{ts} {value}\n")
-    if bilibili and keys:
-        # normalize_bilibili_first_row() moves a sub-10s first row to 0:00;
-        # only a first row at/over 10s gets the synthetic start line.
-        if shared_utils.parse_ts(keys[0]) >= SHORT_GAP_SECONDS:
-            out_lines.insert(0, f"{BILI_START_LINE}\n")
-    return out_lines
-
-
-def to_results_file_text(value, bilibili=False):
+def to_results_file_text(value):
     """
     Render a progress.json results value exactly the way save_state() writes
-    it to a results.txt line. Used to compare persisted rows between the two
-    files on resume. Bilibili sessions write '-' for every empty value.
+    it to a results.txt line ("Unidentified"/None -> blank line text,
+    everything else verbatim). Used to compare persisted rows between the two
+    files on resume.
     """
-    if value is None or value == "Unidentified" or value == "":
-        return BILI_EMPTY_MARKER if bilibili else ""
-    return value
-
-
-def format_short_gap_block(timestamps) -> str:
-    """Render the finish-only report of consecutive rows <10s apart.
-
-    Lines start with GAP (not a timestamp) so they are never mistaken for a
-    result row by the timestamp parsers in Python or the review panel.
-    """
-    import shared_utils
-    times = sorted(
-        (shared_utils.parse_ts(ts), ts) for ts in timestamps
-        if shared_utils.parse_ts(ts) >= 0
-    )
-    gaps = []
-    for (start_sec, start_ts), (end_sec, end_ts) in zip(times, times[1:]):
-        delta = end_sec - start_sec
-        if 0 < delta < SHORT_GAP_SECONDS:
-            gaps.append(f"GAP {start_ts} -> {end_ts} ({delta:g}s)")
-    if not gaps:
+    if value is None or value == "Unidentified":
         return ""
-    return f"\n{SHORT_GAP_HEADER}\n" + "\n".join(gaps) + "\n"
-
-
-def _strip_short_gap_block(text: str) -> str:
-    lines = text.splitlines(keepends=True)
-    idx = next((i for i, line in enumerate(lines)
-                if line.strip() == SHORT_GAP_HEADER), None)
-    if idx is None:
-        return text
-    start = idx
-    if start > 0 and not lines[start - 1].strip():
-        start -= 1
-    # The report is always the last block in the file.
-    return "".join(lines[:start])
-
-
-def append_short_gap_report(results_path, timestamps) -> bool:
-    """Refresh the short-gap block at the end of results.txt; return changes."""
-    path = Path(results_path)
-    block = format_short_gap_block(timestamps)
-    with _STATE_FILES_LOCK:
-        try:
-            text = path.read_text(encoding="utf-8") if path.exists() else ""
-        except OSError as e:
-            logger.warning(f"[GAPS] Cannot read {path.name}: {e}")
-            return False
-        cleaned = _strip_short_gap_block(text)
-        payload = cleaned if not block else (
-            cleaned + ("" if not cleaned or cleaned.endswith("\n") else "\n") + block
-        )
-        if payload == text:
-            return False
-        try:
-            with path.open("w", encoding="utf-8", newline='') as f:
-                f.write(payload)
-        except OSError as e:
-            logger.warning(f"[GAPS] Cannot write {path.name}: {e}")
-            return False
-    return True
+    return value
 
 
 def update_results_line(filepath: Path, ts: str, new_content: str) -> bool:
@@ -204,27 +81,10 @@ def update_results_line(filepath: Path, ts: str, new_content: str) -> bool:
 
         if not replaced:
             new_lines.append(f"{ts} {new_content}\n")
-            if is_bilibili_session():
-                # Keep the source block above the ~~~ separator and the
-                # finish-only gap report at the bottom; only sort rows.
-                separator = next(
-                    (i for i, line in enumerate(new_lines)
-                     if line.strip() == BILI_SOURCE_SEPARATOR), None)
-                def _sort_key(pair):
-                    idx, line = pair
-                    m = _TIMESTAMP_PATTERN.match(line.strip())
-                    if m:
-                        return shared_utils.parse_ts(m.group(1))
-                    if separator is not None and idx <= separator:
-                        return -1.0
-                    return float("inf")
-                new_lines = [line for _, line in
-                             sorted(enumerate(new_lines), key=_sort_key)]
-            else:
-                def _get_ts(l):
-                    m = _TIMESTAMP_PATTERN.match(l.strip())
-                    return shared_utils.parse_ts(m.group(1)) if m else 0.0
-                new_lines.sort(key=_get_ts)
+            def _get_ts(l):
+                m = _TIMESTAMP_PATTERN.match(l.strip())
+                return shared_utils.parse_ts(m.group(1)) if m else 0.0
+            new_lines.sort(key=_get_ts)
 
         with _STATE_FILES_LOCK:
             with open(filepath, "w", encoding="utf-8", newline='') as f:
@@ -311,6 +171,9 @@ class ServerState:
         # reuses it so the sliding windows (and therefore the cache key) match
         # exactly what the automatic identification used.
         self.row_gaps: Dict[str, float] = {}
+        # Video length in seconds, used by the derived bilibili_results.txt
+        # to keep the last mark >=10s before the end of the video.
+        self.video_duration: float = 0.0
 
     def reset(self):
         """Reset state for a new session."""
@@ -321,6 +184,7 @@ class ServerState:
         self.quit_requested = False
         self.flagged_ts = set()
         self.row_gaps = {}
+        self.video_duration = 0.0
         self.review_done_kind = None
 
 
@@ -332,6 +196,23 @@ state = ServerState()
 # (marks, auto-identification saves). Python file writes are not transactional
 # and interleaved writes corrupt or lose progress/resume data.
 _STATE_FILES_LOCK = threading.Lock()
+
+
+def refresh_bilibili_results(meta=None) -> dict:
+    """Regenerate the derived bilibili_results.txt from current state.
+
+    No-op for YouTube sessions; raw results.txt is never touched.
+    """
+    if not state.results_file_path or not is_bilibili_video_id(runtime.VIDEO_ID):
+        return {"ok": False, "msg": "not a Bilibili session"}
+    try:
+        return bili_results.write_bilibili_results(
+            Path(state.results_file_path), runtime.VIDEO_ID,
+            dict(state.results), set(state.flagged_ts),
+            state.video_duration, meta=meta, lock=_STATE_FILES_LOCK)
+    except Exception as e:
+        logger.warning(f"[BILI] Could not write derived results: {e}")
+        return {"ok": False, "msg": str(e)}
 
 
 def save_progress_file():
@@ -450,10 +331,10 @@ async def handle_results_file(request: web.Request) -> web.Response:
             logger.debug(f"[RESULTS_FILE] Read {len(result['lines'])} lines from {state.results_file_path}")
         elif state.results:
             # Fallback to in-memory state.results when results.txt has not been flushed yet
+            import shared_utils
             result["lines"] = [
-                line.rstrip("\n")
-                for line in format_results_lines(
-                    state.results, state.flagged_ts, is_bilibili_session())
+                f"{m} {state.results[m] if state.results[m] not in ('Unidentified', 'Processing...') else (state.results[m] if state.results[m] == 'Processing...' else '')}".rstrip()
+                for m in sorted(state.results.keys(), key=shared_utils.parse_ts)
             ]
             result["mtime"] = 1.0
             logger.debug(f"[RESULTS_FILE] Generated {len(result['lines'])} lines from in-memory results")
@@ -468,31 +349,21 @@ async def handle_results_file(request: web.Request) -> web.Response:
 
 
 async def handle_append_bili_meta(request: web.Request) -> web.Response:
-    """Prepend the Bilibili source block to the active session's results.txt.
-
-    Idempotent: a second click (or the final-exit flush) never duplicates it.
-    Works on resumed/finished sessions too - state.results_file_path and
-    runtime.VIDEO_ID are both set at startup by label_marks_complete.main().
-    """
+    """Regenerate the derived bilibili_results.txt from the panel."""
     if not state.results_file_path:
         return await _json_response(
-            {"status": "error", "ok": False, "added": False,
+            {"status": "error", "ok": False,
              "msg": "no active results file"})
     try:
-        def _do_append():
-            with _STATE_FILES_LOCK:
-                return append_bili_source_footer(
-                    Path(state.results_file_path), runtime.VIDEO_ID)
-
-        result = await asyncio.to_thread(_do_append)
-        if result["added"]:
-            logger.info(f"[META] Source footer appended via panel: {state.results_file_path}")
+        result = await asyncio.to_thread(refresh_bilibili_results)
+        if result["ok"]:
+            logger.info(f"[BILI] Derived results regenerated via panel: {result['path']}")
         return await _json_response({"status": "ok" if result["ok"] else "error",
-                                    **result})
+                                     **result})
     except Exception as e:
-        logger.warning(f"[META] Panel source-footer request failed: {e}")
+        logger.warning(f"[BILI] Panel derived-results request failed: {e}")
         return await _json_response(
-            {"status": "error", "ok": False, "added": False, "msg": str(e)})
+            {"status": "error", "ok": False, "msg": str(e)})
 
 
 async def handle_open_editor(request: web.Request) -> web.Response:
@@ -618,9 +489,7 @@ async def handle_update_result(request: web.Request) -> web.Response:
     try:
         logger.info(f"[UPDATE_RESULT] Looking for timestamp: '{ts}'")
         canonical, _ = _split_flag_marker(song)
-        # A cleared row is still an empty row on disk; Bilibili writes '-'.
-        file_text = BILI_EMPTY_MARKER if (not canonical and is_bilibili_session()) else canonical
-        replaced = update_results_line(Path(state.results_file_path), ts, file_text)
+        replaced = update_results_line(Path(state.results_file_path), ts, canonical)
 
         result["replaced"] = replaced
         if replaced:
@@ -637,6 +506,7 @@ async def handle_update_result(request: web.Request) -> web.Response:
         # Assigning (or blanking) a song is an explicit fix: clear any manual-review flag
         state.flagged_ts.discard(ts)
         save_progress_file()
+        refresh_bilibili_results()
         logger.info(f"[UPDATE_RESULT] {ts} -> {canonical}")
 
     except OSError as e:
@@ -1119,9 +989,7 @@ def merge_results_txt(progress_file: Path, youtube_out: Path) -> int:
 
     Rules (results.txt mtime strictly newer than progress.json):
       - a blank file line never overwrites the "Unidentified" row label
-        outside Bilibili sessions (the review flow keys off that label);
-      - on Bilibili, '-' is the file form of an empty row (no-match or
-        cleared) and a synthetic "0:00 start" line is never adopted;
+        (the review flow keys off that label);
       - rows whose file text equals the progress value rendered into file
         text are already in sync and untouched;
       - everything else is adopted as-is (song text, "Processing...",
@@ -1142,7 +1010,6 @@ def merge_results_txt(progress_file: Path, youtube_out: Path) -> int:
         return 0
 
     import shared_utils
-    bili = is_bilibili_session()
     merged = []
     try:
         with youtube_out.open("r", encoding="utf-8") as f:
@@ -1152,24 +1019,12 @@ def merge_results_txt(progress_file: Path, youtube_out: Path) -> int:
                     continue
                 ts = format_timestamp_for_youtube(shared_utils.parse_ts(lm.group(1)))
                 content, _flagged = _split_flag_marker(lm.group(2) or "")
-                if bili:
-                    if (ts == "0:00"
-                            and content == BILI_START_LINE.split(" ", 1)[1]
-                            and "0:00" not in state.results):
-                        # Synthetic start row: not a real identification.
-                        continue
-                    if content == BILI_EMPTY_MARKER:
-                        if to_results_file_text(state.results.get(ts), True) == BILI_EMPTY_MARKER:
-                            # '-' is the file form of both an auto no-match and
-                            # a cleared row; no state change needed.
-                            continue
-                        content = ""  # adopt as a cleared row
-                elif content == "" and state.results.get(ts) == "Unidentified":
-                    # Blank line is how an auto-"Unidentified" row renders in
-                    # a non-Bilibili results.txt; keep the label.
+                if content == "" and state.results.get(ts) == "Unidentified":
+                    # Blank line is just how an auto-"Unidentified" row renders
+                    # in results.txt; keep the label instead of adopting "".
                     continue
-                if to_results_file_text(state.results.get(ts), bili) == content:
-                    # In sync (unknown ts + empty line included: nothing to adopt)
+                if to_results_file_text(state.results.get(ts)) == content:
+                    # In sync (unknown ts + blank line included: nothing to adopt)
                     continue
                 state.results[ts] = content
                 if content == "":
@@ -1461,6 +1316,7 @@ async def handle_acr_identify(request: web.Request) -> web.Response:
             state.flagged_ts.discard(ts)
             # Commit to progress.json immediately (quit must keep this result)
             save_progress_file()
+            refresh_bilibili_results()
             logger.info(f"[ACR_IDENTIFY] {ts} -> {display} (via {found_source})")
             return await _json_response({
                 "status": "ok", "identified": True, "song": display,
@@ -2246,6 +2102,7 @@ async def handle_toggle_flag(request: web.Request) -> web.Response:
         # Commit the flag + result state to progress.json so a quit directly
         # after toggling keeps the flag.
         save_progress_file()
+        refresh_bilibili_results()
         logger.info(f"[FLAG] {ts} flagged={want_flag}")
         return await _json_response({"status": "ok", "flagged": want_flag})
     except OSError as e:

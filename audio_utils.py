@@ -1107,7 +1107,7 @@ BILI_SOURCE_SEPARATOR = "~~~"
 
 
 def format_bilibili_source_footer(meta) -> str:
-    """Render the source block placed at the top of results.txt.
+    """Render the source block placed at the top of bilibili_results.txt.
 
     The video title comes first, then the three metadata lines, then a
     '~~~' separator before the timestamp rows. No blank lines inside the
@@ -1122,98 +1122,6 @@ def format_bilibili_source_footer(meta) -> str:
         f"Original Date Uploaded: {meta['date']}\n"
         f"{BILI_SOURCE_SEPARATOR}\n"
     )
-
-
-_BILI_SOURCE_LINE_PREFIXES = (
-    "Original Bilibili Video:", "Original Uploader:", "Original Date Uploaded:",
-)
-
-
-def _is_timestamp_line(line: str) -> bool:
-    return bool(re.match(r'^\s*\d+:\d{2}(?::\d{2})?\b', line))
-
-
-def strip_bilibili_source_block(text: str) -> str:
-    """Remove an existing source block (old bottom or new top style)."""
-    lines = text.splitlines(keepends=True)
-    first = next(
-        (i for i, line in enumerate(lines)
-         if line.lstrip().startswith(_BILI_SOURCE_LINE_PREFIXES[0])),
-        None,
-    )
-    if first is None:
-        return text
-    last = first
-    while (last + 1 < len(lines)
-           and lines[last + 1].lstrip().startswith(_BILI_SOURCE_LINE_PREFIXES[1:])):
-        last += 1
-    start = first
-    # Old style: blank line, then the title after the metadata lines.
-    if last + 1 < len(lines) and not lines[last + 1].strip():
-        k = last + 2
-        if (k < len(lines) and lines[k].strip()
-                and not _is_timestamp_line(lines[k])):
-            last = k
-    # New style: the title sits immediately above the metadata lines.
-    if start > 0:
-        prev = lines[start - 1].strip()
-        if prev and not _is_timestamp_line(prev):
-            start -= 1
-    if (last + 1 < len(lines)
-            and lines[last + 1].strip() == BILI_SOURCE_SEPARATOR):
-        last += 1
-    while start > 0 and not lines[start - 1].strip():
-        start -= 1
-    while last + 1 < len(lines) and not lines[last + 1].strip():
-        last += 1
-    return "".join(lines[:start] + lines[last + 1:])
-
-
-def _has_top_bilibili_source_block(text: str) -> bool:
-    """True when the file already starts with the new-style source block."""
-    lines = text.splitlines()
-    idx = next(
-        (i for i, line in enumerate(lines)
-         if line.lstrip().startswith(_BILI_SOURCE_LINE_PREFIXES[0])),
-        None,
-    )
-    if idx is None:
-        return False
-    if any(_is_timestamp_line(line) for line in lines[:idx]):
-        return False
-    return any(line.strip() == BILI_SOURCE_SEPARATOR
-               for line in lines[idx:idx + 6])
-
-
-def append_bili_source_footer(results_path, video_id) -> dict:
-    """Prepend the Bilibili source block to results.txt at most once.
-
-    An old-style block at the bottom is migrated to the top. Returns
-    {"ok": bool, "added": bool, "msg": str}; never raises — an unavailable
-    API or unreadable file yields ok=False with a reason.
-    """
-    if not is_bilibili_video_id(video_id):
-        return {"ok": False, "added": False, "msg": "not a Bilibili video"}
-    path = Path(results_path)
-    try:
-        text = path.read_text(encoding="utf-8") if path.exists() else ""
-    except OSError as e:
-        return {"ok": False, "added": False, "msg": f"cannot read results.txt: {e}"}
-    if _has_top_bilibili_source_block(text):
-        return {"ok": True, "added": False, "msg": "already present"}
-    footer = format_bilibili_source_footer(get_bilibili_video_meta(video_id))
-    if not footer:
-        return {"ok": False, "added": False,
-                "msg": "Bilibili metadata unavailable"}
-    body = strip_bilibili_source_block(text)
-    if body and not body.endswith("\n"):
-        body += "\n"
-    try:
-        with path.open("w", encoding="utf-8", newline='') as f:
-            f.write(footer + body)
-    except OSError as e:
-        return {"ok": False, "added": False, "msg": f"cannot write results.txt: {e}"}
-    return {"ok": True, "added": True, "msg": "added"}
 
 
 def _bili_probe_candidates(urls: list, health: _BiliHostHealth):
