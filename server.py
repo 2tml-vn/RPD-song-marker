@@ -128,6 +128,14 @@ class JsonFileCache:
 # Global file cache instance
 _file_cache = JsonFileCache()
 
+# Session-only identification cache. Maps a row's timestamp to the per-engine
+# answers already obtained this process. Each engine slot is either None
+# (never queried yet) or a compact payload shaped like _summarize_identify_source's
+# output. Deliberately in-memory only: it lives exactly as long as the Python
+# session and is never written to disk.
+IDENT_ENGINES = ("shazam", "aha", "acrcloud")
+_ident_cache: Dict[str, Dict[str, Any]] = {}
+
 
 class ServerState:
     """
@@ -148,6 +156,10 @@ class ServerState:
         self.audio_path: Optional[str] = None
         self.snippets_dir: Optional[str] = None
         self.flagged_ts = set()
+        # Authoritative gap per row, recorded by the auto pass. /identify_all
+        # reuses it so the sliding windows (and therefore the cache key) match
+        # exactly what the automatic identification used.
+        self.row_gaps: Dict[str, float] = {}
 
     def reset(self):
         """Reset state for a new session."""
@@ -157,6 +169,7 @@ class ServerState:
         self.is_session_done = False
         self.quit_requested = False
         self.flagged_ts = set()
+        self.row_gaps = {}
         self.review_done_kind = None
 
 
@@ -1363,6 +1376,76 @@ def _summarize_identify_source(raw_hits: list, song=None, window=None, disabled=
     }
 
 
+def _compact_ident_summary(summary: Dict[str, Any]) -> Dict[str, Any]:
+    """Reduce an engine payload to the fields the re-identify modal renders."""
+    detail = summary.get("detail")
+    if isinstance(detail, dict):
+        detail = {
+            k: v for k, v in detail.items()
+            if k in ("title", "artist", "track_id", "album", "score",
+                     "release_date", "play_offset_ms")
+        }
+    return {
+        "song": summary.get("song"),
+        "window": summary.get("window"),
+        "detail": detail,
+        "raw_title": summary.get("raw_title"),
+        "raw_artist": summary.get("raw_artist"),
+        "raw_windows": summary.get("raw_windows", 0),
+        "disabled": bool(summary.get("disabled")),
+        "blocked": summary.get("blocked"),
+    }
+
+
+def _ident_cache_entry(ts: str, gap: float) -> Dict[str, Any]:
+    """Get (or create) the cache entry for a row, invalidating on gap change."""
+    entry = _ident_cache.get(ts)
+    if not entry or entry.get("gap") != gap:
+        entry = {"gap": gap, "results": {engine: None for engine in IDENT_ENGINES}}
+        _ident_cache[ts] = entry
+    return entry
+
+
+def cache_ident_result(ts: str, gap: float, engine: str, summary: Dict[str, Any]) -> None:
+    """Store one engine's answer for a row (auto pass or /identify_all)."""
+    if not ts or engine not in IDENT_ENGINES:
+        return
+    try:
+        _ident_cache_entry(ts, gap)["results"][engine] = _compact_ident_summary(summary)
+    except Exception as e:
+        logger.warning(f"[IDENT_CACHE] Could not cache {engine} for '{ts}': {e}")
+
+
+def record_auto_ident_result(
+    ts: str, gap: float, engine: str, raw_hits: list,
+    song=None, window=None, disabled: bool = False, blocked=None,
+) -> None:
+    """Callback from identifier.identify_song(): record each phase that ran."""
+    try:
+        summary = _summarize_identify_source(
+            raw_hits or [], song=song, window=window,
+            disabled=disabled, blocked=blocked,
+        )
+        cache_ident_result(ts, gap, engine, summary)
+    except Exception as e:
+        logger.warning(f"[IDENT_CACHE] Auto callback failed for '{ts}'/{engine}: {e}")
+
+
+def cached_ident_results(ts: str, gap: float, fresh: bool = False):
+    """Return (cached_results, missing_engines) for a row.
+
+    A cached "no match" or error state still counts as answered — only engines
+    with an empty slot are queried again. Rescan (fresh=1) ignores the cache.
+    """
+    entry = None if fresh else _ident_cache.get(ts)
+    if entry and entry.get("gap") == gap:
+        cached = {engine: entry["results"].get(engine) for engine in IDENT_ENGINES}
+    else:
+        cached = {engine: None for engine in IDENT_ENGINES}
+    missing = [engine for engine in IDENT_ENGINES if cached.get(engine) is None]
+    return cached, missing
+
+
 # In-flight /identify_all jobs for progress polling: job_id -> dict with
 # ts / done / window (windows finished) / total / found (engine -> bool) /
 # results / error / cancelled / task. Finished jobs are pruned lazily.
@@ -1412,14 +1495,24 @@ def _prepare_identify_all(ts: str):
         logger.warning(f"[IDENTIFY_ALL] Error computing gap for '{ts}': {e}")
     if gap <= 0:
         gap = 60.0
+    # The auto pass recorded the exact gap it used for this row; reuse it so
+    # the sliding windows (and the identification cache) line up perfectly.
+    gap = state.row_gaps.get(ts, gap)
     return {"current_sec": current_sec, "gap": gap, "audio_path": audio_path}, None
 
 
 async def _run_identify_all_job(job_id: str, ts: str, prep: Dict[str, Any]) -> None:
-    """Background worker for /identify_all_start: fills the job dict."""
+    """Background worker for /identify_all_start: fills the job dict.
+
+    Only engines listed in job["query_engines"] are asked; the rest are
+    served from this session's identification cache. Results are merged and
+    written back to the cache on completion.
+    """
     job = _identify_jobs.get(job_id)
     if not job:
         return
+    query_engines = set(job.get("query_engines") or IDENT_ENGINES)
+    kept = dict(job.get("cached") or {})
     try:
         from shazamio import Shazam
         from identifier import (
@@ -1467,8 +1560,20 @@ async def _run_identify_all_job(job_id: str, ts: str, prep: Dict[str, Any]) -> N
         found = {"shazam": None, "aha": None, "acrcloud": None}
         found_window = {"shazam": None, "aha": None, "acrcloud": None}
 
+        def _satisfied(label: str) -> bool:
+            """An engine is done when it matched, was skipped, or is blocked."""
+            if found[label]:
+                return True
+            if label not in query_engines:  # served from cache
+                return True
+            if label == "aha" and (not aha_enabled or aha_rate_limited):
+                return True
+            if label == "acrcloud" and acr_quota_exhausted:
+                return True
+            return False
+
         for i, (offset, d) in enumerate(sliding_windows):
-            if found["shazam"] and (found["aha"] or not aha_enabled or aha_rate_limited) and (found["acrcloud"] or acr_quota_exhausted):
+            if all(_satisfied(label) for label in IDENT_ENGINES):
                 break
             logger.info(
                 " [IDENTIFY_ALL] Window %d/%d: extract @ %.1fs (offset +%.1fs, dur %.1fs)",
@@ -1483,10 +1588,15 @@ async def _run_identify_all_job(job_id: str, ts: str, prep: Dict[str, Any]) -> N
             prev_engines = job.get("engines", {})
             def _carried(label):
                 """Keep a matched engine's full status (incl. its window #)."""
-                if not found[label]:
-                    return {"status": "waiting"}
-                prev = prev_engines.get(label) or {}
-                return {"status": "matched", "window": prev.get("window")}
+                if found[label]:
+                    prev = prev_engines.get(label) or {}
+                    return {"status": "matched", "window": prev.get("window")}
+                if label not in query_engines:
+                    cached = kept.get(label) or {}
+                    if cached.get("song"):
+                        return {"status": "matched", "window": cached.get("window")}
+                    return {"status": "no-match"}
+                return {"status": "waiting"}
             def _aha_slot():
                 if not aha_enabled:
                     return {"status": "disabled"}
@@ -1512,15 +1622,15 @@ async def _run_identify_all_job(job_id: str, ts: str, prep: Dict[str, Any]) -> N
 
                 job["stage"] = "querying"
                 tasks = {}
-                if not found["shazam"]:
+                if "shazam" in query_engines and not found["shazam"]:
                     fut = asyncio.ensure_future(_recognize_shazam_snippet(shazam, shazam_en, temp_name, collect_raw=shazam_raw))
                     tasks[fut] = "shazam"
                     job["engines"]["shazam"] = {"status": "running"}
-                if aha_enabled and not found["aha"] and not aha_rate_limited:
+                if "aha" in query_engines and aha_enabled and not found["aha"] and not aha_rate_limited:
                     fut = asyncio.ensure_future(_recognize_aha_snippet(shazam_en, temp_name, collect_raw=aha_raw))
                     tasks[fut] = "aha"
                     job["engines"]["aha"] = {"status": "running"}
-                if not found["acrcloud"] and not acr_quota_exhausted:
+                if "acrcloud" in query_engines and not found["acrcloud"] and not acr_quota_exhausted:
                     fut = asyncio.ensure_future(_recognize_acrcloud_snippet(shazam_en, temp_name, collect_raw=acr_raw))
                     tasks[fut] = "acrcloud"
                     job["engines"]["acrcloud"] = {"status": "running"}
@@ -1581,11 +1691,21 @@ async def _run_identify_all_job(job_id: str, ts: str, prep: Dict[str, Any]) -> N
                     pass
             job["windows_done"] = i + 1
 
-        job["results"] = {
+        fresh = {
             "shazam": _summarize_identify_source(shazam_raw, found["shazam"], found_window["shazam"]),
             "aha": _summarize_identify_source(aha_raw, found["aha"], found_window["aha"], disabled=not aha_enabled, blocked="rate_limited" if aha_rate_limited else None),
             "acrcloud": _summarize_identify_source(acr_raw, found["acrcloud"], found_window["acrcloud"], blocked="quota_exceeded" if acr_quota_exhausted else None),
         }
+        # Keep cached answers for engines that were not queried this sweep;
+        # every slot is now filled, so the next click can be served instantly.
+        merged = {}
+        for label in IDENT_ENGINES:
+            if label in query_engines:
+                merged[label] = _compact_ident_summary(fresh[label])
+            else:
+                merged[label] = kept.get(label) or _compact_ident_summary(fresh[label])
+        job["results"] = merged
+        _ident_cache_entry(ts, gap)["results"] = dict(merged)
         logger.info(
             f"[IDENTIFY_ALL] {ts} done: shazam={found['shazam']!r} aha={found['aha']!r} acrcloud={found['acrcloud']!r}"
             + (f" (aha rate-limited)" if aha_rate_limited else "")
@@ -1605,13 +1725,17 @@ async def _run_identify_all_job(job_id: str, ts: str, prep: Dict[str, Any]) -> N
 
 
 async def handle_identify_all_start(request: web.Request) -> web.Response:
-    """Handle /identify_all_start - launch a background 3-engine identify job.
+    """Handle /identify_all_start - re-identify one row, reusing session cache.
 
-    Returns immediately with a job id plus the window count so the
-    frontend can render progress. Poll /identify_all_job for status.
+    Only engines with no cached answer are queried (or all of them when
+    fresh=1). When every engine already has an answer — including "no match"
+    and error states — an already-done job is returned with the merged
+    results and from_cache=true, so the browser opens the modal immediately
+    without any engine calls.
 
     Query params:
         ts: Timestamp of the row to identify (e.g. "1:30")
+        fresh: "1" to bypass the cache and ask all three engines again
     """
     ts = request.query.get('ts')
     if not ts:
@@ -1634,21 +1758,57 @@ async def handle_identify_all_start(request: web.Request) -> web.Response:
     except Exception:
         aha_enabled = True
 
+    fresh = str(request.query.get('fresh', '')).lower() in ('1', 'true', 'yes')
+    cached, missing = cached_ident_results(ts, prep["gap"], fresh=fresh)
+
+    # A disabled AHA will never be queried, so count it as answered (with a
+    # "disabled" badge) instead of forcing a pointless sweep for it.
+    if not aha_enabled and "aha" in missing:
+        missing.remove("aha")
+        cached["aha"] = _compact_ident_summary(_summarize_identify_source([], disabled=True))
+
     _prune_identify_jobs()
     job_id = uuid.uuid4().hex[:12]
-    _identify_jobs[job_id] = {
+    job: Dict[str, Any] = {
         "ts": ts, "done": False, "window": 0, "total": total,
         "windows_done": 0, "stage": "starting", "scan_sec": None,
         "engines": {"shazam": {"status": "waiting"}, "aha": {"status": "waiting"}, "acrcloud": {"status": "waiting"}},
         "aha_enabled": aha_enabled,
         "found": {"shazam": False, "aha": False, "acrcloud": False},
         "results": None, "error": None, "cancelled": False,
+        "cached": cached, "query_engines": missing, "from_cache": False,
         "started_at": time.time(),
     }
-    task = asyncio.create_task(_run_identify_all_job(job_id, ts, prep))
-    _identify_jobs[job_id]["task"] = task
-    logger.info(f"[IDENTIFY_ALL] {ts} job {job_id} started ({total} windows)")
-    return await _json_response({"status": "ok", "job": job_id, "ts": ts, "total": total, "aha_enabled": aha_enabled})
+    _identify_jobs[job_id] = job
+
+    if not missing:
+        # Every engine already answered this session: no ffmpeg, no network.
+        job["done"] = True
+        job["finished_at"] = time.time()
+        job["results"] = {label: cached[label] for label in IDENT_ENGINES}
+        job["from_cache"] = True
+        job["stage"] = "cached"
+        job["engines"] = {
+            label: ({"status": "matched", "window": cached[label].get("window")}
+                    if cached[label] and cached[label].get("song") else {"status": "no-match"})
+            for label in IDENT_ENGINES
+        }
+        job["found"] = {
+            label: bool(cached[label] and cached[label].get("song"))
+            for label in IDENT_ENGINES
+        }
+        logger.info(f"[IDENTIFY_ALL] {ts} job {job_id} served from session cache (no engine calls)")
+    else:
+        task = asyncio.create_task(_run_identify_all_job(job_id, ts, prep))
+        job["task"] = task
+        logger.info(
+            f"[IDENTIFY_ALL] {ts} job {job_id} started ({total} windows, "
+            f"querying {','.join(missing)})"
+        )
+    return await _json_response({
+        "status": "ok", "job": job_id, "ts": ts, "total": total,
+        "aha_enabled": aha_enabled, "from_cache": job["from_cache"],
+    })
 
 
 async def handle_identify_all_job(request: web.Request) -> web.Response:
@@ -1669,6 +1829,7 @@ async def handle_identify_all_job(request: web.Request) -> web.Response:
         "scan_sec": job.get("scan_sec"),
         "engines": job.get("engines", {}),
         "aha_enabled": job.get("aha_enabled", True),
+        "from_cache": bool(job.get("from_cache")),
     }
     if job.get("error"):
         payload["job_error"] = job["error"]

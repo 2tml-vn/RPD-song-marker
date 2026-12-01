@@ -433,7 +433,8 @@ async def identify_song(
     gap: float,
     snippets_dir: Path,
     is_last_segment: bool = False,
-    target: str = ""
+    target: str = "",
+    on_engine_result=None,
 ) -> str:
     """
     Identify a song from an audio segment using Shazam (primary),
@@ -448,10 +449,26 @@ async def identify_song(
         snippets_dir: Directory for temporary audio snippets
         is_last_segment: Whether this is the last segment
         target: Target timestamp string for logging purposes
+        on_engine_result: Optional callback invoked once per engine phase that
+            actually ran, as on_engine_result(engine, raw_hits, song=...,
+            window=..., disabled=..., blocked=...). Used to cache the answers
+            for later re-identification. Engines skipped by an earlier match
+            are never reported, so their cache slots stay empty.
 
     Returns:
         The formatted display name string or "Unidentified"
     """
+    def _report(engine, raw_hits, song=None, window=None, disabled=False, blocked=None):
+        if on_engine_result is None:
+            return
+        try:
+            on_engine_result(
+                engine, list(raw_hits or []), song=song, window=window,
+                disabled=disabled, blocked=blocked,
+            )
+        except Exception as e:
+            logger.warning("[IDENTIFY] engine-result callback failed: %s", e)
+
     try:
         sliding_windows = shared_utils.get_optimal_sliding_windows(gap)
     except Exception as e:
@@ -463,16 +480,19 @@ async def identify_song(
     # Phase 1: Shazam Identification
     logger.info("[IDENTIFY] Phase 1: Shazam Identification")
 
+    shazam_raw: list = []
     for i, (offset, d) in enumerate(sliding_windows):
         logger.info(" [Shazam] Window %d/%d: extract @ %.1fs (offset +%.1fs, dur %.1fs)", i+1, len(sliding_windows), current_sec + offset, offset, d)
 
         temp_name = snippets_dir / f"seg_{int(time.time())}_shazam.wav"
         try:
             result = await _identify_with_shazam(
-                shazam, shazam_en, temp_name, current_sec, offset, audio_path, sliding_windows, i
+                shazam, shazam_en, temp_name, current_sec, offset, audio_path,
+                sliding_windows, i, collect_raw=shazam_raw,
             )
             if result:
                 logger.info(" [Shazam] SUCCESS on window %d: %s", i+1, result)
+                _report("shazam", shazam_raw, song=result, window=i + 1)
                 return result
             else:
                 logger.debug(" [Shazam] No match on window %d", i+1)
@@ -484,7 +504,13 @@ async def identify_song(
                 except OSError as e:
                     logger.warning("Could not remove temp file %s: %s", temp_name, e)
 
+    # Shazam ran every window without a DB match — cache that definitive
+    # "no match" (including any raw hints) so re-identify won't re-ask it.
+    _report("shazam", shazam_raw)
+
     # Phase 2: AHA Music Fallback (public ACRCloud-DB proxy, no credentials)
+    aha_raw: list = []
+    aha_blocked = None
     if AHA_CONFIG.get('enabled', True):
         logger.info("[IDENTIFY] Phase 2: AHA Music Fallback")
 
@@ -495,13 +521,15 @@ async def identify_song(
             try:
                 try:
                     result = await _identify_with_aha(
-                        shazam_en, temp_name, current_sec, offset, audio_path, sliding_windows, i
+                        shazam_en, temp_name, current_sec, offset, audio_path,
+                        sliding_windows, i, collect_raw=aha_raw,
                     )
                 except aha_api.AhaRateLimitedError as e:
                     # Endpoint is 429-ing everything. Report and stop
                     # re-firing AHA for the remaining windows of THIS
                     # pass; the next pass (next mark / next re-identify)
                     # retries normally. No global cooldown.
+                    aha_blocked = "rate_limited"
                     logger.warning(
                         "[IDENTIFY] AHA rate-limited (HTTP 429 x%d) — skipping remaining %d AHA window(s) this pass, falling to ACRCloud",
                         e.attempts, len(sliding_windows) - i - 1,
@@ -509,6 +537,7 @@ async def identify_song(
                     break
                 if result:
                     logger.info(" [AHA] SUCCESS on window %d: %s", i+1, result)
+                    _report("aha", aha_raw, song=result, window=i + 1)
                     return result
                 else:
                     logger.debug(" [AHA] No match on window %d", i+1)
@@ -519,16 +548,21 @@ async def identify_song(
                         temp_name.unlink()
                     except OSError as e:
                         logger.warning("Could not remove temp file %s: %s", temp_name, e)
+        _report("aha", aha_raw, blocked=aha_blocked)
     else:
         logger.debug("[IDENTIFY] Phase 2 (AHA) disabled via config, skipping")
+        _report("aha", [], disabled=True)
 
     # Phase 3: ACRCloud Fallback
     logger.info("[IDENTIFY] Phase 3: ACRCloud Fallback")
 
+    acr_raw: list = []
+    acr_blocked = None
     if acrcloud.quota_exhausted():
         # A previous ACR call this process already confirmed the account
         # limit (code 3003). Skip the whole phase without new requests.
         logger.warning("[IDENTIFY] ACRCloud quota already exhausted (3003) this run — skipping ACR fallback phase")
+        _report("acrcloud", acr_raw, blocked="quota_exceeded")
         logger.info(" [FINAL RESULT] Unidentified")
         return "Unidentified"
 
@@ -539,13 +573,15 @@ async def identify_song(
         try:
             try:
                 result = await _identify_with_acrcloud(
-                    shazam_en, temp_name, current_sec, offset, audio_path, sliding_windows, i
+                    shazam_en, temp_name, current_sec, offset, audio_path,
+                    sliding_windows, i, collect_raw=acr_raw,
                 )
             except acrcloud.AcrQuotaExceededError as e:
                 # Account limit confirmed live: stop re-firing ACR for
                 # the remaining windows of THIS pass; the module-level
                 # flag now also blocks every later call this process.
                 acrcloud._quota_exhausted = True
+                acr_blocked = "quota_exceeded"
                 logger.warning(
                     "[IDENTIFY] ACRCloud quota exceeded (code %s) — skipping remaining %d ACR window(s) this pass",
                     e.code, len(sliding_windows) - i - 1,
@@ -553,6 +589,7 @@ async def identify_song(
                 break
             if result:
                 logger.info(" [ACRCloud] SUCCESS on window %d: %s", i+1, result)
+                _report("acrcloud", acr_raw, song=result, window=i + 1)
                 return result
             else:
                 logger.debug(" [ACRCloud] No match on window %d", i+1)
@@ -564,5 +601,6 @@ async def identify_song(
                 except OSError as e:
                     logger.warning("Could not remove temp file %s: %s", temp_name, e)
 
+    _report("acrcloud", acr_raw, blocked=acr_blocked)
     logger.info(" [FINAL RESULT] Unidentified")
     return "Unidentified"

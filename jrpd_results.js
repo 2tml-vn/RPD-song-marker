@@ -606,7 +606,7 @@ function applyAcrBtnState(btn, ts) {
     } else {
         btn.dataset.busy = "";
         btn.textContent = "🔍";
-        btn.title = `Re-identify with Shazam + AHA + ACRCloud (${ts})`;
+        btn.title = `Re-identify ${ts} (reuse cached answers, ask only missing engines)`;
         btn.style.opacity = "0.7";
         btn.disabled = false;
     }
@@ -632,16 +632,18 @@ function refreshAcrButtons() {
  * (applied via /update_result).
  * @param {string} ts - Timestamp of the row to identify
  * @param {HTMLElement} [btn] - The button element (busy while the job runs)
+ * @param {boolean} [fresh] - Ignore cached answers and ask all engines again
  */
-function identifyRowWithAll(ts, btn) {
+function identifyRowWithAll(ts, btn, fresh = false) {
     if (!ts) return;
     // One job at a time; also blocks a second start while the first
     // request is still in flight ("pending" occupies the registry slot).
     if (identifyActiveJobTs()) return;
     identifyJobsByTs[ts] = "pending";
     refreshAcrButtons();
-    showToast(`Re-identifying ${ts} in background…`, "#1565c0");
-    reviewFetch(getReviewServerUrl() + `/identify_all_start?ts=${encodeURIComponent(ts)}`)
+    showToast(fresh ? `Fresh scan of ${ts} in background…` : `Re-identifying ${ts} (reusing cached answers)…`, "#1565c0");
+    const freshParam = fresh ? "&fresh=1" : "";
+    reviewFetch(getReviewServerUrl() + `/identify_all_start?ts=${encodeURIComponent(ts)}${freshParam}`)
     .then(r => {
         if (!r.ok) throw new Error("HTTP " + r.status);
         return r.json();
@@ -721,7 +723,7 @@ function pollIdentifyAllJob(ts, jobId) {
                 end();
                 // The one moment the video pauses: the results panel is up.
                 jrpdPauseVideoForResults();
-                showIdentifyAllModal(ts, js.results);
+                showIdentifyAllModal(ts, js.results, !!js.from_cache);
             } else if (js.done) {
                 end();
                 showToast("Identify failed: no results", "#c62828");
@@ -809,8 +811,9 @@ function applyIdentifyChoice(ts, song, source, overlay) {
  * recognition, and a "Use this" button to apply that engine's song.
  * @param {string} ts - Timestamp of the row
  * @param {Object} results - {shazam, aha, acrcloud} payloads from /identify_all
+ * @param {boolean} [fromCache] - Answers came from this session's cache
  */
-function showIdentifyAllModal(ts, results) {
+function showIdentifyAllModal(ts, results, fromCache = false) {
     try {
         document.querySelectorAll(".jrpd-identall-modal-overlay").forEach(el => el.remove());
         const order = [
@@ -827,7 +830,9 @@ function showIdentifyAllModal(ts, results) {
 
         const title = document.createElement("h3");
         title.style.cssText = "margin: 0 0 10px 0; color: #82b1ff; font-size: 14px;";
-        title.textContent = `🔍 Re-identify — ${ts} (pick one)`;
+        title.textContent = fromCache
+            ? `🔍 Re-identify — ${ts} (cached — no engine calls)`
+            : `🔍 Re-identify — ${ts} (pick one)`;
         modal.appendChild(title);
 
         order.forEach(([key, label, color]) => {
@@ -930,11 +935,22 @@ function showIdentifyAllModal(ts, results) {
 
         const hint = document.createElement("div");
         hint.style.cssText = "color: #888; font-size: 11px; margin-bottom: 10px;";
-        hint.textContent = "Nothing is written until you press “Use this”. Raw-only results need a manual add via ➕.";
+        hint.textContent = fromCache
+            ? "Cached answers from this session — no engine calls were made. Use “Rescan” for fresh results. Nothing is written until you press “Use this”."
+            : "Nothing is written until you press “Use this”. Raw-only results need a manual add via ➕.";
         modal.appendChild(hint);
 
         const footBar = document.createElement("div");
         footBar.style.cssText = "display: flex; gap: 8px; justify-content: flex-end;";
+        const rescanBtn = document.createElement("button");
+        rescanBtn.textContent = "🔄 Rescan";
+        rescanBtn.title = "Ask Shazam + AHA + ACRCloud again, ignoring cached answers";
+        rescanBtn.style.cssText = "padding: 6px 14px; background: #0f3460; color: white; border: none; border-radius: 4px; cursor: pointer;";
+        rescanBtn.onclick = () => {
+            overlay.remove();
+            identifyRowWithAll(ts, null, true);
+        };
+        footBar.appendChild(rescanBtn);
         const closeBtn = document.createElement("button");
         closeBtn.textContent = "Close";
         closeBtn.style.cssText = "padding: 6px 14px; background: #555; color: white; border: none; border-radius: 4px; cursor: pointer;";

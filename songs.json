@@ -161,6 +161,9 @@
   "Aqours Pirates Desire (津島善子 Solo Ver.)": {
     "remap": "Aqours Pirates Desire"
   },
+  "Aqours Pirates Desire (高海千歌 Solo Ver.)": {
+    "remap": "Aqours Pirates Desire"
+  },
   "Armageddon": {
     "artist_orig": "aespa"
   },
@@ -523,6 +526,9 @@
   "CHASE!": {
     "artist_orig": "優木せつ菜"
   },
+  "CHASE! (Off Vocal)": {
+    "remap": "CHASE!"
+  },
   "Chasing Shadows": {
     "artist_orig": "Antoine Pete"
   },
@@ -840,6 +846,9 @@
   },
   "Dolls": {
     "artist_orig": "9MUSES"
+  },
+  "Dou-Da? DOING!": {
+    "artist_orig": "いきづらい部!"
   },
   "Doutan kyohi": {
     "artist_orig": "HoneyWorks, Chuutan(CV:Saori Hayami)"
@@ -2956,6 +2965,9 @@
   "sweet&sweet holiday": {
     "artist_orig": "printemps"
   },
+  "Swing Set": {
+    "artist_orig": "Cindy Bradley"
+  },
   "SWINGIN' PARONIRIA": {
     "artist_orig": "UNDEAD"
   },
@@ -3327,6 +3339,9 @@
   },
   "Your Idol": {
     "artist_orig": "KPop Demon Hunters"
+  },
+  "Yup! Yup! Yup!": {
+    "artist_orig": "Hasu no Sora Jogakuin School Idol Club"
   },
   "Zanyo": {
     "artist_orig": "Cerise Bouquet"
@@ -4032,6 +4047,9 @@
     "artist_orig": "Pastel*Palettes"
   },
   "もぎゅっと\"love\"で接近中!": {
+    "artist_orig": "μ's"
+  },
+  "もぎゅっと\"love\"で接近中！": {
     "artist_orig": "μ's"
   },
   "もぎゅっと\"love\"で接近中！ (Off Vocal)": {
@@ -5828,6 +5846,9 @@
   "ユメノトビラ (TVアニメ『ラブライブ!』第3話挿入歌)": {
     "remap": "ユメノトビラ"
   },
+  "ユメノトビラ (TVサイズ)": {
+    "remap": "ユメノトビラ"
+  },
   "ユメワズライ": {
     "artist_orig": "スリーズブーケ",
     "intl": "Yume Wazurai"
@@ -6249,6 +6270,9 @@
   "僕らのLIVE 君とのLIFE": {
     "artist_orig": "μ's",
     "intl": ""
+  },
+  "僕らのLIVE 君とのLIFE [第8話挿入歌] (TVサイズ)": {
+    "remap": "僕らのLIVE 君とのLIFE"
   },
   "僕らは今のなかで": {
     "intl": "Bokura wa Ima no Naka de",
@@ -7137,6 +7161,9 @@
   "未熟DREAMER": {
     "artist_orig": "Aqours"
   },
+  "未熟DREAMER (Off Vocal)": {
+    "remap": "未熟DREAMER"
+  },
   "未熟DREAMER[第9話挿入歌(TVサイズ)]": {
     "remap": "未熟DREAMER"
   },
@@ -7163,6 +7190,9 @@
   "桃花庵": {
     "artist_orig": "Listening to Yinque's Poems & Enclosure fungus"
   },
+  "桜音": {
+    "artist_orig": "ピコ"
+  },
   "極楽浄土": {
     "intl": "Gokurakujoudo",
     "artist_orig": "GARNiDELiA"
@@ -7180,6 +7210,10 @@
   "残酷な天使のテーゼ": {
     "intl": "The Cruel Angel's Thesis",
     "artist_orig": "高橋洋子"
+  },
+  "残陽": {
+    "artist_orig": "スリーズブーケ",
+    "intl": "Zanyou"
   },
   "気まぐれメルシィ": {
     "intl": "Kimagure Mercy",
@@ -7672,6 +7706,9 @@
   },
   "青空Jumping Heart": {
     "artist_orig": "Aqours"
+  },
+  "青空Jumping Heart (Heavy Metal Ver.)": {
+    "remap": "青空Jumping Heart"
   },
   "青空のラプソディ": {
     "intl": "Rhapsody of Blue Sky",

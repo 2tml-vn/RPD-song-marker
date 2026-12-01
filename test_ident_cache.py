@@ -1,0 +1,214 @@
+"""
+Session-only identification cache tests.
+
+Covers the reuse path added for re-identification:
+- the auto pass records only the engines it actually asked (phases short-circuit);
+- a re-identify click asks only engines with an empty cache slot;
+- when every slot is filled the job is done immediately with no engine calls,
+  including cached "no match" / blocked states;
+- fresh=1 bypasses the cache;
+- a changed gap invalidates the cache;
+- a sweep merges kept cached answers with freshly queried engines.
+"""
+import asyncio
+import json
+from pathlib import Path
+
+import pytest
+
+import identifier
+import server
+
+
+class _FakeRequest:
+    def __init__(self, **query):
+        self.query = query
+
+
+@pytest.fixture(autouse=True)
+def reset_cache():
+    server._ident_cache.clear()
+    server._identify_jobs.clear()
+    server.state.row_gaps.clear()
+    yield
+    server._ident_cache.clear()
+    server._identify_jobs.clear()
+    server.state.row_gaps.clear()
+
+
+def _start(query):
+    """Call /identify_all_start with a fake request and return (json, job)."""
+    resp = asyncio.run(server.handle_identify_all_start(_FakeRequest(**query)))
+    payload = json.loads(resp.body)
+    return payload, server._identify_jobs[payload["job"]]
+
+
+def test_auto_pass_records_only_engines_it_ran(monkeypatch):
+    monkeypatch.setattr(
+        identifier.shared_utils, "get_optimal_sliding_windows", lambda gap: [(0.0, 10.0)]
+    )
+
+    async def fake_shazam(*args, **kwargs):
+        return "Song A - Artist"
+
+    monkeypatch.setattr(identifier, "_identify_with_shazam", fake_shazam)
+    events = []
+
+    def on_result(engine, raw_hits, **kwargs):
+        events.append((engine, kwargs))
+
+    result = asyncio.run(identifier.identify_song(
+        None, None, Path("audio.mp3"), 0.0, 10.0, Path("."),
+        target="1:30", on_engine_result=on_result,
+    ))
+
+    assert result == "Song A - Artist"
+    assert [engine for engine, _ in events] == ["shazam"]
+    assert events[0][1]["song"] == "Song A - Artist"
+    # Feed those events through the server callback like the main loop does.
+    for engine, kwargs in events:
+        server.record_auto_ident_result("1:30", 10.0, engine, [], **kwargs)
+    cached, missing = server.cached_ident_results("1:30", 10.0)
+    assert cached["shazam"]["song"] == "Song A - Artist"
+    assert cached["aha"] is None and cached["acrcloud"] is None
+    assert missing == ["aha", "acrcloud"]
+
+
+def test_auto_pass_aha_win_records_shazam_no_match_and_skips_acr(monkeypatch):
+    monkeypatch.setattr(
+        identifier.shared_utils, "get_optimal_sliding_windows", lambda gap: [(0.0, 10.0)]
+    )
+
+    async def fake_shazam(*args, **kwargs):
+        raw = kwargs.get("collect_raw")
+        if raw is not None:
+            raw.append({"title": "Raw", "artist": "Hint", "detail": {}, "candidates": []})
+        return None
+
+    async def fake_aha(*args, **kwargs):
+        return "Song B - Artist"
+
+    monkeypatch.setattr(identifier, "_identify_with_shazam", fake_shazam)
+    monkeypatch.setattr(identifier, "_identify_with_aha", fake_aha)
+    events = []
+
+    result = asyncio.run(identifier.identify_song(
+        None, None, Path("audio.mp3"), 0.0, 10.0, Path("."),
+        target="2:00", on_engine_result=lambda e, h, **kw: events.append((e, h, kw)),
+    ))
+
+    assert result == "Song B - Artist"
+    assert [e[0] for e in events] == ["shazam", "aha"]
+    for engine, hits, kwargs in events:
+        server.record_auto_ident_result("2:00", 10.0, engine, hits, **kwargs)
+    cached, missing = server.cached_ident_results("2:00", 10.0)
+    assert cached["shazam"]["song"] is None  # definitive no-match, kept
+    assert cached["shazam"]["raw_windows"] == 1
+    assert cached["aha"]["song"] == "Song B - Artist"
+    assert cached["acrcloud"] is None
+    assert missing == ["acrcloud"]
+
+
+def test_first_click_queries_only_missing_engines(monkeypatch, tmp_path):
+    monkeypatch.setattr(server, "_find_audio_file", lambda: tmp_path / "audio.mp3")
+    server.record_auto_ident_result(
+        "1:30", 60.0, "shazam", [], song="Song A - Artist", window=1
+    )
+
+    payload, job = _start({"ts": "1:30"})
+
+    assert payload["status"] == "ok"
+    assert payload["from_cache"] is False
+    assert job["query_engines"] == ["aha", "acrcloud"]
+    assert job["cached"]["shazam"]["song"] == "Song A - Artist"
+    assert job["from_cache"] is False
+    assert "task" in job
+
+
+def test_all_cached_click_is_instant_and_shows_errors(monkeypatch, tmp_path):
+    monkeypatch.setattr(server, "_find_audio_file", lambda: tmp_path / "audio.mp3")
+    server.record_auto_ident_result("1:30", 60.0, "shazam", [], song="Song A - Artist")
+    server.record_auto_ident_result("1:30", 60.0, "aha", [], blocked="rate_limited")
+    server.record_auto_ident_result("1:30", 60.0, "acrcloud", [], blocked="quota_exceeded")
+
+    payload, job = _start({"ts": "1:30"})
+
+    assert payload["from_cache"] is True
+    assert job["done"] is True and job["from_cache"] is True
+    assert job["results"]["shazam"]["song"] == "Song A - Artist"
+    assert job["results"]["aha"]["blocked"] == "rate_limited"
+    assert job["results"]["acrcloud"]["blocked"] == "quota_exceeded"
+    assert "task" not in job  # no ffmpeg, no network calls
+
+    poll = asyncio.run(server.handle_identify_all_job(_FakeRequest(job=payload["job"])))
+    body = json.loads(poll.body)
+    assert body["from_cache"] is True
+    assert body["results"]["aha"]["blocked"] == "rate_limited"
+
+
+def test_fresh_bypasses_cache(monkeypatch, tmp_path):
+    monkeypatch.setattr(server, "_find_audio_file", lambda: tmp_path / "audio.mp3")
+    for engine in server.IDENT_ENGINES:
+        server.record_auto_ident_result("1:30", 60.0, engine, [], song="Song A")
+
+    payload, job = _start({"ts": "1:30", "fresh": "1"})
+
+    assert payload["from_cache"] is False
+    assert set(job["query_engines"]) == set(server.IDENT_ENGINES)
+    assert job["from_cache"] is False
+
+
+def test_gap_change_invalidates_cache(monkeypatch, tmp_path):
+    monkeypatch.setattr(server, "_find_audio_file", lambda: tmp_path / "audio.mp3")
+    server.record_auto_ident_result("1:30", 60.0, "shazam", [], song="Song A")
+
+    cached, missing = server.cached_ident_results("1:30", 90.0)
+    assert all(value is None for value in cached.values())
+    assert set(missing) == set(server.IDENT_ENGINES)
+
+
+def test_sweep_merges_kept_and_fresh_results(monkeypatch, tmp_path):
+    monkeypatch.setattr(server, "_find_audio_file", lambda: tmp_path / "audio.mp3")
+    monkeypatch.setattr(
+        identifier.shared_utils, "get_optimal_sliding_windows", lambda gap: [(0.0, 10.0)]
+    )
+    called = []
+
+    async def fake_extract(*args, **kwargs):
+        return True
+
+    async def fake_shazam(*args, **kwargs):
+        called.append("shazam")
+        return "Should not be queried"
+
+    async def fake_aha(*args, **kwargs):
+        called.append("aha")
+        return "Song B - Artist"
+
+    async def fake_acr(*args, **kwargs):
+        called.append("acrcloud")
+        return None
+
+    monkeypatch.setattr(identifier, "_extract_audio_segment", fake_extract)
+    monkeypatch.setattr(identifier, "_recognize_shazam_snippet", fake_shazam)
+    monkeypatch.setattr(identifier, "_recognize_aha_snippet", fake_aha)
+    monkeypatch.setattr(identifier, "_recognize_acrcloud_snippet", fake_acr)
+
+    server.record_auto_ident_result(
+        "1:30", 60.0, "shazam", [], song="Song A - Artist", window=1
+    )
+    payload, job = _start({"ts": "1:30"})
+    asyncio.run(server._run_identify_all_job(payload["job"], "1:30", {
+        "current_sec": 90.0, "gap": 60.0, "audio_path": tmp_path / "audio.mp3",
+    }))
+
+    assert called == ["aha", "acrcloud"]  # cached Shazam was never re-asked
+    assert job["done"] is True
+    assert job["results"]["shazam"]["song"] == "Song A - Artist"
+    assert job["results"]["aha"]["song"] == "Song B - Artist"
+    assert job["results"]["acrcloud"]["song"] is None
+    assert server._ident_cache["1:30"]["results"] == job["results"]
+
+    _, second = _start({"ts": "1:30"})
+    assert second["done"] is True and second["from_cache"] is True
+    assert "task" not in second
