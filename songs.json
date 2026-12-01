@@ -1669,6 +1669,9 @@
   "LONELIEST BABY": {
     "artist_orig": "μ's"
   },
+  "LONELIEST BABY (off vocal)": {
+    "remap": "LONELIEST BABY"
+  },
   "LONELIEST BABY - HANAYO Mix": {
     "remap": "LONELIEST BABY"
   },
@@ -2681,6 +2684,9 @@
   },
   "SHEESH": {
     "artist_orig": "BABYMONSTER"
+  },
+  "Shekira": {
+    "artist_orig": "Liella!"
   },
   "Shine In The Sky☆": {
     "intl": "Shine in the Sky",
