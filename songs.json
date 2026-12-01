@@ -1422,6 +1422,9 @@
   "jellyous": {
     "artist_orig": "ILLIT"
   },
+  "Jeremiah 29:11 Worship": {
+    "artist_orig": "Kyle Lovett"
+  },
   "JIMO-AI Dash!": {
     "artist_orig": "Aqours"
   },
@@ -1518,6 +1521,10 @@
   "KOKORO Magic \"A to Z\"": {
     "intl": "",
     "artist_orig": "Aqours"
+  },
+  "KOKORO Magic \"A to Z\" (松浦果南 Solo Ver.)": {
+    "intl": "KOKORO Magic \"A to Z\" (Kanan Matsuura Solo Version)",
+    "artist_orig": "松浦果南 (CV.諏訪ななか) from Aqours"
   },
   "KOKORO Magic \"A to Z\" (高海千歌 Solo Ver.)": {
     "remap": "KOKORO Magic \"A to Z\""
@@ -6443,6 +6450,9 @@
     "artist_orig": "南ことり, 小泉花陽",
     "intl": "Kokuhaku Biyori, desu!"
   },
+  "告白日和、です！ (Off Vocal)": {
+    "artist_orig": "南ことり(CV.内田 彩)/小泉花陽(CV.久保ユリカ)/μ's"
+  },
   "告白日和、です！ (告白日和！)": {
     "remap": "告白日和、です！"
   },
@@ -6680,6 +6690,13 @@
   },
   "少女交響曲": {
     "intl": "Shoujo Koukyoukyoku"
+  },
+  "少女以上の恋がしたい": {
+    "artist_orig": "Aqours",
+    "intl": "Shoujo Ijou no Koi ga Shitai"
+  },
+  "少女以上の恋がしたい (想谈少女以上的恋爱)": {
+    "remap": "少女以上の恋がしたい"
   },
   "嵐のなかの恋だから": {
     "artist_orig": "μ's"

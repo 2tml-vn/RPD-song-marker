@@ -786,7 +786,6 @@ function applyIdentifyChoice(ts, song, source, overlay) {
     .then(res => {
         if (res.replaced) {
             unflagRow(ts);
-            jrpdNotifyIdentPopup(jrpdBuildIdentPopupText(ts, song), true);
             try { jrpdSetLatestIdent(ts, true); } catch (e) {}
             // Suppress the auto-detection duplicate (poll will see the same resolved value)
             try { if (jrpdPrevResultsMap) jrpdPrevResultsMap[ts] = song; } catch (e) {}
@@ -1414,21 +1413,8 @@ function syncFlagsFromParsed(parsed) {
 let lastRenderedLinesJson = "";
 
 /**
- * Build the popup/row text for an identification result.
- * Success: "ts song". Fail (empty gap): "ts (empty)".
- * @param {string} ts - Timestamp (e.g. "1:30")
- * @param {string} song - Resolved song text ("" for fail)
- * @returns {string} Row content copy
- */
-function jrpdBuildIdentPopupText(ts, song) {
-    const s = (song || "").trim();
-    if (!s || s === "Processing...") return `${ts} (empty)`;
-    return `${ts} ${s}`;
-}
-
-/**
  * Reset identification detection snapshot (call on video change).
- * Next fetch only snapshots, never pops up for pre-existing rows.
+ * Next fetch only snapshots, never highlights or auto-expands for pre-existing rows.
  * @returns {void}
  */
 function jrpdResetIdentDetection() {
@@ -1439,23 +1425,6 @@ function jrpdResetIdentDetection() {
         jrpdLatestIdentNeedsScroll = false;
         jrpdCancelAutoCollapse();
         jrpdAutoExpandMutedVid = null;
-    } catch (e) {}
-}
-
-/**
- * Show an identification result exactly like the "time Marked" toast:
- * pops up with a copy of the row content, then disappears on its own.
- * @param {string} text - Row content copy
- * @param {boolean} ok - True for success (green), false for fail (orange)
- * @returns {void}
- */
-function jrpdNotifyIdentPopup(text, ok) {
-    try {
-        const msg = String(text || "").trim();
-        // The popup must never show the intermediate pending state: a
-        // still-pending row resolves later and toasts on its own transition.
-        if (!msg || /processing\.\.\./i.test(msg)) return;
-        if (typeof showToast === "function") showToast(msg, ok ? "#2e7d32" : "#ff9800");
     } catch (e) {}
 }
 
@@ -1560,7 +1529,6 @@ function jrpdDetectIdentifications(lines) {
             const cur = newMap[ts];
             // Brand-new ts that arrived already resolved (e.g. after reload): skip, not a fresh identification.
             if (prev === "Processing..." && cur !== "Processing...") {
-                jrpdNotifyIdentPopup(jrpdBuildIdentPopupText(ts, cur), !!cur);
                 justResolved.push(ts);
             }
         });
