@@ -789,7 +789,7 @@ function applyIdentifyChoice(ts, song, source, overlay) {
         const songSpan = row.querySelector(".songContainer span[title]");
         if (songSpan) oldSong = songSpan.title || songSpan.textContent.trim();
     }
-    reviewFetch(getReviewServerUrl() + `/update_result?ts=${encodeURIComponent(ts)}&song=${encodeURIComponent(song)}&old_song=${encodeURIComponent(oldSong)}`)
+    reviewFetch(getReviewServerUrl() + `/update_result?ts=${encodeURIComponent(ts)}&song=${encodeURIComponent(song)}&old_song=${encodeURIComponent(oldSong)}&source=${encodeURIComponent(source || "")}`)
     .then(r => r.json())
     .then(res => {
         if (res.replaced) {
@@ -1437,6 +1437,7 @@ function syncFlagsFromParsed(parsed) {
 }
 
 let lastRenderedLinesJson = "";
+let lastRenderedSourcesJson = "";
 
 /**
  * Reset identification detection snapshot (call on video change).
@@ -1656,11 +1657,19 @@ function fetchResultsFile(options = {}) {
     .then(data => {
         const lines = data.lines || [];
         const linesJson = JSON.stringify(lines);
-        if (!forceFullRender && data.mtime && data.mtime === reviewLastMtime && linesJson === lastRenderedLinesJson) {
+        // Engine provenance changes can happen without the song text changing
+        // (e.g. applying an engine's identical answer), so include it in the
+        // no-change check and keep the hover map fresh.
+        const sources = data.sources || {};
+        const sourcesJson = JSON.stringify(sources);
+        if (!forceFullRender && data.mtime && data.mtime === reviewLastMtime
+            && linesJson === lastRenderedLinesJson && sourcesJson === lastRenderedSourcesJson) {
             return;
         }
         reviewLastMtime = data.mtime || 0;
         lastRenderedLinesJson = linesJson;
+        lastRenderedSourcesJson = sourcesJson;
+        if (typeof jrpdRowSources !== "undefined") jrpdRowSources = sources;
         console.log("JRPD: results updated:", lines.length, "lines");
         if (typeof updateStartBtn === "function") updateStartBtn(true);
         jrpdDetectIdentifications(lines);
@@ -1821,6 +1830,22 @@ if (typeof window !== "undefined") {
 }
 
 /**
+ * Native tooltip text naming the engine that supplied a row's song.
+ * Looked up from the session-only provenance map at call time, so in-place
+ * row updates never need to patch titles. The song span's own title (the
+ * canonical song text) is deliberately left alone.
+ */
+function jrpdRowSourceTitle(ts, isProcessing, isGap) {
+    const labels = { shazam: "Shazam", aha: "AHA Music", acrcloud: "ACRCloud" };
+    if (isProcessing) return "Identifying… (Shazam → AHA → ACRCloud)";
+    if (!ts) return "";
+    const engine = (typeof jrpdRowSources !== "undefined" && jrpdRowSources[ts]) || "";
+    if (labels[engine]) return "Source: " + labels[engine];
+    if (isGap) return "No engine match";
+    return "Source: unknown (manual edit)";
+}
+
+/**
  * Create a result row element.
  * @param {Object} entry - The entry object with ts, song and flagged properties
  * @returns {HTMLElement} The row element
@@ -1831,6 +1856,8 @@ function createResultRow(entry) {
     const row = document.createElement("div");
     row.setAttribute("data-result-row", "1");
     row.setAttribute("data-row-ts", entry.ts);
+    const sourceTitle = jrpdRowSourceTitle(entry.ts, isProcessing, isGap);
+    if (sourceTitle) row.title = sourceTitle;
     let rowBg = "background: #1e1e30;";
     if (isGap) {
         rowBg = "background: #2a1a1a; border-left: 3px solid #ff5252;";
@@ -1954,6 +1981,9 @@ function createResultRow(entry) {
     const tsSpan = document.createElement("span");
     tsSpan.className = "tsSpan";
     tsSpan.textContent = entry.ts;
+    // The timestamp has no title of its own, so hovering it also shows the
+    // engine even though the song span keeps its canonical-text tooltip.
+    if (sourceTitle) tsSpan.title = sourceTitle;
     const tsColor = isGap ? "#ff8a80" : (isProcessing ? "#ffb74d" : "#82b1ff");
     tsSpan.style.cssText = `font-family: monospace; flex-shrink: 0; min-width: 42px; font-size: inherit; color: ${tsColor}; ${isGap ? "font-weight: bold;" : ""}`;
     row.appendChild(tsSpan);
@@ -2160,6 +2190,19 @@ function renderResultsPanel(lines, options = {}) {
                     if (hasBadge !== !!entry.flagged) {
                         updateFlagRowState(entry.ts);
                     }
+
+                    // Provenance can change with identical song text (applying
+                    // an engine's answer), so refresh the native tooltip too.
+                    try {
+                        const span = row.querySelector(".songContainer span[title]");
+                        const isProcessingRow = !!span && span.title === "Processing...";
+                        const srcTitle = jrpdRowSourceTitle(entry.ts, isProcessingRow, isNowGap);
+                        if (srcTitle) {
+                            row.title = srcTitle;
+                            const tsSpan = row.querySelector(".tsSpan");
+                            if (tsSpan) tsSpan.title = srcTitle;
+                        }
+                    } catch (e) {}
                 });
                 if (!needsFullRebuild) {
                     // A fresh identification just landed: bring its row into view once.

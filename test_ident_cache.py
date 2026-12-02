@@ -34,6 +34,7 @@ def reset_cache():
     server.state.row_gaps.clear()
     server.state.ident_alerts.clear()
     server.state.ident_busy = False
+    server.state.row_sources.clear()
     aha_api.clear_rate_limit()
     yield
     server._ident_cache.clear()
@@ -41,6 +42,7 @@ def reset_cache():
     server.state.row_gaps.clear()
     server.state.ident_alerts.clear()
     server.state.ident_busy = False
+    server.state.row_sources.clear()
     aha_api.clear_rate_limit()
 
 
@@ -407,3 +409,49 @@ def test_legacy_identify_routes_removed():
     assert "/aha_identify" not in paths
     assert "/identify_all" not in paths
     assert "/identify_all_start" in paths
+
+
+def test_auto_pass_records_engine_as_row_source():
+    server.record_auto_ident_result("1:30", 60.0, "aha", [], song="Song A - Artist", window=1)
+    assert server.state.row_sources["1:30"] == "aha"
+
+    # Blocked/no-match phases never claim a row's provenance.
+    server.state.row_sources.clear()
+    server.record_auto_ident_result("2:00", 60.0, "aha", [], blocked="rate_limited")
+    server.record_auto_ident_result("2:00", 60.0, "acrcloud", [], blocked="quota_exceeded")
+    assert "2:00" not in server.state.row_sources
+
+
+def test_results_file_includes_engine_sources(tmp_path):
+    results = tmp_path / "results.txt"
+    results.write_text("1:30 Song A\n", encoding="utf-8")
+    old_path = server.state.results_file_path
+    server.state.results_file_path = str(results)
+    try:
+        server.state.row_sources["1:30"] = "shazam"
+        body = json.loads(asyncio.run(server.handle_results_file(_FakeRequest())).body)
+        assert body["lines"] == ["1:30 Song A"]
+        assert body["sources"] == {"1:30": "shazam"}
+    finally:
+        server.state.results_file_path = old_path
+
+
+def test_update_result_records_and_clears_engine_source(tmp_path):
+    results = tmp_path / "results.txt"
+    results.write_text("1:30 Old Song\n", encoding="utf-8")
+    old_path = server.state.results_file_path
+    server.state.results_file_path = str(results)
+    try:
+        body = json.loads(asyncio.run(server.handle_update_result(_FakeRequest(
+            ts="1:30", song="New Song", old_song="Old Song", source="acrcloud",
+        ))).body)
+        assert body["replaced"] is True
+        assert server.state.row_sources["1:30"] == "acrcloud"
+
+        # Manual edit without an explicit source clears the claim.
+        asyncio.run(server.handle_update_result(_FakeRequest(
+            ts="1:30", song="Manual Song", old_song="New Song",
+        )))
+        assert "1:30" not in server.state.row_sources
+    finally:
+        server.state.results_file_path = old_path

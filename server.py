@@ -181,6 +181,10 @@ class ServerState:
         # Single-flight guard: only one identification sweep (auto pass or
         # re-identify job) may hit the engines at a time.
         self.ident_busy: bool = False
+        # Session-only provenance: row ts -> engine key that supplied the
+        # displayed song. Mirrors the session-only _ident_cache; hand-edited
+        # rows have no entry and the UI says "unknown".
+        self.row_sources: Dict[str, str] = {}
 
     def reset(self):
         """Reset state for a new session."""
@@ -195,6 +199,7 @@ class ServerState:
         self.review_done_kind = None
         self.ident_alerts = []
         self.ident_busy = False
+        self.row_sources = {}
 
 
 # Global state instance
@@ -361,7 +366,9 @@ async def handle_status(request: web.Request) -> web.Response:
 
 async def handle_results_file(request: web.Request) -> web.Response:
     """Handle /results_file endpoint."""
-    result = {"lines": [], "mtime": 0}
+    # Snapshot the session-only engine provenance alongside the text lines so
+    # the panel can label each row on hover without extra requests.
+    result = {"lines": [], "mtime": 0, "sources": dict(state.row_sources)}
     try:
         if state.results_file_path and Path(state.results_file_path).exists():
             result["mtime"] = os.path.getmtime(state.results_file_path)
@@ -517,6 +524,7 @@ async def handle_update_result(request: web.Request) -> web.Response:
     ts = request.query.get('ts')
     song = request.query.get('song')
     old_song = request.query.get('old_song')
+    source = request.query.get('source')
 
     result = {"status": "ok", "replaced": False, "actions": []}
 
@@ -542,6 +550,13 @@ async def handle_update_result(request: web.Request) -> web.Response:
         else:
             # Blanked row: drop ownership binding
             state.results_keys.pop(ts, None)
+        # Provenance for the hover tooltip: an explicit engine pick from the
+        # re-identify modal is recorded; any other edit clears it so the row
+        # never claims an engine that didn't supply the current text.
+        if canonical and source in IDENT_ENGINES:
+            state.row_sources[ts] = source
+        else:
+            state.row_sources.pop(ts, None)
         # Assigning (or blanking) a song is an explicit fix: clear any manual-review flag
         state.flagged_ts.discard(ts)
         save_progress_file()
@@ -1298,6 +1313,10 @@ def record_auto_ident_result(
     try:
         if blocked:
             note_ident_limit(engine, blocked, ts)
+        # The auto pass short-circuits: the engine that reports a song is the
+        # one that supplied this row's displayed result (hover provenance).
+        if song and engine in IDENT_ENGINES:
+            state.row_sources[ts] = engine
         summary = _summarize_identify_source(
             raw_hits or [], song=song, window=window,
             disabled=disabled, blocked=blocked,

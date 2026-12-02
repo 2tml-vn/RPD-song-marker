@@ -37,6 +37,10 @@ let songListsRenderedJson = null; // JSON of the data currently rendered in the 
 // Previous results snapshot for identification detection (ts -> song text; null = not initialized yet)
 let jrpdPrevResultsMap = null;
 
+// Session-only engine provenance from /results_file (ts -> engine key), used
+// by native row tooltips to say which engine supplied the displayed song.
+let jrpdRowSources = {};
+
 // Latest identification highlight (ts of most recent success/fail + outcome)
 let jrpdLatestIdentTs = null;
 let jrpdLatestIdentOk = false;
