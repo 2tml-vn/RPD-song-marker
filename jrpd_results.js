@@ -817,7 +817,7 @@ function applyIdentifyChoice(ts, song, source, overlay) {
  * Each engine card shows its DB-resolved song (if any) plus the raw
  * recognition, and a "Use this" button to apply that engine's song.
  * @param {string} ts - Timestamp of the row
- * @param {Object} results - {shazam, songfinder, aha, acrcloud} payloads; null = not tried yet
+ * @param {Object} results - {shazam, aha, acrcloud} payloads; null = not tried yet
  * @param {boolean} [fromCache] - Answers came from this session's cache
  * @param {string[]} [remainingEngines] - Engines still untried, in pipeline order
  */
@@ -826,7 +826,6 @@ function showIdentifyAllModal(ts, results, fromCache = false, remainingEngines =
         document.querySelectorAll(".jrpd-identall-modal-overlay").forEach(el => el.remove());
         const order = [
             ["shazam", "🎵 Shazam", "#ab47bc"],
-            ["songfinder", "🔎 SongFinder (best guess)", "#ffb300"],
             ["aha", "🅰️ AHA Music", "#26a69a"],
             ["acrcloud", "☁️ ACRCloud", "#42a5f5"],
         ];
@@ -957,7 +956,7 @@ function showIdentifyAllModal(ts, results, fromCache = false, remainingEngines =
         hint.style.cssText = "color: #888; font-size: 11px; margin-bottom: 10px;";
         hint.textContent = fromCache
             ? "All engines already tried this session — no calls were made. Use “Rescan” for fresh results. Nothing is written until you press “Use this”."
-            : "One engine per click: Shazam → SongFinder → AHA → ACRCloud. SongFinder is a free best guess; AHA and ACRCloud are premium. “Try next” runs the next untried engine in the background. Nothing is written until you press “Use this”.";
+            : "One engine per click: Shazam → AHA → ACRCloud. “Try next” runs the next untried engine in the background. Nothing is written until you press “Use this”.";
         modal.appendChild(hint);
 
         const footBar = document.createElement("div");
@@ -1858,11 +1857,11 @@ if (typeof window !== "undefined") {
  * canonical song text) is deliberately left alone.
  */
 function jrpdEngineLabel(key) {
-    return ({ shazam: "Shazam", songfinder: "SongFinder", aha: "AHA Music", acrcloud: "ACRCloud" })[key] || key || "engine";
+    return ({ shazam: "Shazam", aha: "AHA Music", acrcloud: "ACRCloud" })[key] || key || "engine";
 }
 
 function jrpdRowSourceTitle(ts, isProcessing, isGap) {
-    if (isProcessing) return "Identifying… (Shazam → SongFinder → AHA → ACRCloud)";
+    if (isProcessing) return "Identifying… (Shazam → AHA → ACRCloud)";
     if (!ts) return "";
     const engine = (typeof jrpdRowSources !== "undefined" && jrpdRowSources[ts]) || "";
     if (engine) return "Source: " + jrpdEngineLabel(engine);
