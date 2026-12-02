@@ -12,10 +12,12 @@ Covers the reuse path added for re-identification:
 """
 import asyncio
 import json
+import threading
 from pathlib import Path
 
 import pytest
 
+import aha_api
 import identifier
 import server
 
@@ -31,11 +33,15 @@ def reset_cache():
     server._identify_jobs.clear()
     server.state.row_gaps.clear()
     server.state.ident_alerts.clear()
+    server.state.ident_busy = False
+    aha_api.clear_rate_limit()
     yield
     server._ident_cache.clear()
     server._identify_jobs.clear()
     server.state.row_gaps.clear()
     server.state.ident_alerts.clear()
+    server.state.ident_busy = False
+    aha_api.clear_rate_limit()
 
 
 def _start(query):
@@ -254,3 +260,150 @@ def test_status_returns_and_drains_alerts():
     # Drained on send: the same warning is never toasted twice.
     assert _status_payload()["ident_alerts"] == []
     assert server.state.ident_alerts == []
+
+
+def test_aha_cooldown_skips_phase_without_requests_or_toast(monkeypatch):
+    monkeypatch.setattr(
+        identifier.shared_utils, "get_optimal_sliding_windows", lambda gap: [(0.0, 10.0)]
+    )
+
+    async def fake_shazam(*args, **kwargs):
+        return None
+
+    async def fake_acr(*args, **kwargs):
+        return None
+
+    calls = []
+
+    async def fake_aha(*args, **kwargs):
+        calls.append("aha")
+        raise AssertionError("AHA must not be called during cooldown")
+
+    monkeypatch.setattr(identifier, "_identify_with_shazam", fake_shazam)
+    monkeypatch.setattr(identifier, "_identify_with_aha", fake_aha)
+    monkeypatch.setattr(identifier, "_identify_with_acrcloud", fake_acr)
+
+    aha_api.mark_rate_limited()
+    events = []
+    result = asyncio.run(identifier.identify_song(
+        None, None, Path("audio.mp3"), 0.0, 10.0, Path("."),
+        target="1:30", on_engine_result=lambda e, h, **kw: events.append((e, kw)),
+    ))
+
+    assert result == "Unidentified"
+    assert calls == []
+    aha_events = [kw for engine, kw in events if engine == "aha"]
+    assert aha_events and aha_events[0]["blocked"] == "cooldown"
+
+    # Cooldown fills the cache slot but must not raise a duplicate toast.
+    for engine, kw in events:
+        server.record_auto_ident_result("1:30", 10.0, engine, [], **kw)
+    assert server.state.ident_alerts == []
+    cached, missing = server.cached_ident_results("1:30", 10.0)
+    assert cached["aha"]["blocked"] == "cooldown"
+    assert "aha" not in missing
+
+
+def test_aha_recognize_fast_exits_during_cooldown(monkeypatch):
+    aha_api.mark_rate_limited()
+
+    def boom(*args, **kwargs):
+        raise AssertionError("no HTTP allowed during cooldown")
+
+    monkeypatch.setattr(aha_api, "_post_sync", boom)
+    with pytest.raises(aha_api.AhaRateLimitedError):
+        asyncio.run(aha_api.recognize("does-not-matter.mp3"))
+
+
+def test_fresh_scan_clears_aha_cooldown(monkeypatch, tmp_path):
+    monkeypatch.setattr(server, "_find_audio_file", lambda: tmp_path / "audio.mp3")
+
+    async def fake_job(job_id, ts, prep):
+        pass
+
+    monkeypatch.setattr(server, "_run_identify_all_job", fake_job)
+    aha_api.mark_rate_limited()
+    assert aha_api.rate_limited() is True
+
+    resp = asyncio.run(server.handle_identify_all_start(_FakeRequest(ts="1:30", fresh="1")))
+    assert json.loads(resp.body)["status"] == "ok"
+    assert aha_api.rate_limited() is False
+
+
+def test_start_returns_busy_while_a_sweep_is_running(monkeypatch, tmp_path):
+    monkeypatch.setattr(server, "_find_audio_file", lambda: tmp_path / "audio.mp3")
+    server.record_auto_ident_result("1:30", 60.0, "shazam", [], song="Song A")
+    server.state.ident_busy = True
+
+    resp = asyncio.run(server.handle_identify_all_start(_FakeRequest(ts="1:30")))
+    body = json.loads(resp.body)
+    assert body["status"] == "busy"
+    assert "running" in body["msg"]
+
+
+def test_cancel_signals_stop_event():
+    event = threading.Event()
+    job = {"stop_event": event, "task": None, "done": False, "cancelled": False}
+    server._identify_jobs["canceltest"] = job
+
+    resp = asyncio.run(server.handle_identify_all_cancel(_FakeRequest(job="canceltest")))
+    assert json.loads(resp.body)["status"] == "ok"
+    assert event.is_set() is True
+    assert job["cancelled"] is True
+
+
+def test_stop_event_aborts_aha_ladder_without_warmup_get(monkeypatch, tmp_path):
+    snippet = tmp_path / "s.mp3"
+    snippet.write_bytes(b"fake-audio")
+    stop = threading.Event()
+
+    class _FakeResponse:
+        status_code = 429
+        headers = {}
+
+    class _FakeSession:
+        def __init__(self, impersonate=None):
+            self.gets = 0
+            self.posts = 0
+
+        def get(self, *args, **kwargs):
+            self.gets += 1
+            raise AssertionError("per-call warm-up GET must be gone")
+
+        def post(self, *args, **kwargs):
+            self.posts += 1
+            stop.set()  # simulate cancel arriving with the first 429
+            return _FakeResponse()
+
+        def close(self):
+            pass
+
+    sessions = []
+
+    def session_factory(**kwargs):
+        s = _FakeSession(**kwargs)
+        sessions.append(s)
+        return s
+
+    monkeypatch.setattr(aha_api.cf_requests, "Session", session_factory)
+
+    with pytest.raises(aha_api.AhaCancelledError):
+        asyncio.run(asyncio.to_thread(
+            aha_api._post_sync, "audio/mpeg", "recording.mp3", str(snippet),
+            "https://example.test/identify", 30, stop,
+        ))
+
+    assert sessions[0].posts == 1  # aborted before a second POST
+    assert sessions[0].gets == 0
+
+
+def test_legacy_identify_routes_removed():
+    app = server.create_app()
+    paths = {
+        getattr(route.resource, "canonical", None)
+        for route in app.router.routes()
+    }
+    assert "/acr_identify" not in paths
+    assert "/aha_identify" not in paths
+    assert "/identify_all" not in paths
+    assert "/identify_all_start" in paths

@@ -178,6 +178,9 @@ class ServerState:
         # /status (polled every second by the userscript). Written from the
         # main asyncio loop, read from the aiohttp server thread.
         self.ident_alerts: List[Dict[str, Any]] = []
+        # Single-flight guard: only one identification sweep (auto pass or
+        # re-identify job) may hit the engines at a time.
+        self.ident_busy: bool = False
 
     def reset(self):
         """Reset state for a new session."""
@@ -191,6 +194,7 @@ class ServerState:
         self.video_duration = 0.0
         self.review_done_kind = None
         self.ident_alerts = []
+        self.ident_busy = False
 
 
 # Global state instance
@@ -199,6 +203,26 @@ state = ServerState()
 # Guards state.ident_alerts: auto-pass writes happen on the main asyncio loop
 # while /status drains the queue on the server thread.
 _ALERTS_LOCK = threading.Lock()
+
+# Guards the single identification slot (auto pass on the main loop vs.
+# re-identify jobs on the server thread). Held only for check/set, never
+# across an await.
+_IDENT_BUSY_LOCK = threading.Lock()
+
+
+def try_acquire_ident_slot() -> bool:
+    """Claim the one-at-a-time identification slot; False if already busy."""
+    with _IDENT_BUSY_LOCK:
+        if state.ident_busy:
+            return False
+        state.ident_busy = True
+        return True
+
+
+def release_ident_slot() -> None:
+    """Free the identification slot (always call from a finally block)."""
+    with _IDENT_BUSY_LOCK:
+        state.ident_busy = False
 
 # Serializes progress.json / results.txt writes that can originate from both
 # the aiohttp server thread (review-panel edits) and the main asyncio loop
@@ -1163,223 +1187,17 @@ def _delete_session_audio() -> int:
     return deleted
 
 
-async def handle_acr_identify(request: web.Request) -> web.Response:
-    """Handle /acr_identify endpoint - re-identify a single row with AHA Music.
-
-    Falls back to ACRCloud when AHA Music finds no database match.
-
-    Query params:
-        ts: Timestamp of the row to identify (e.g. "1:30")
-    """
-    ts = request.query.get('ts')
-    if not ts:
-        return await _json_response({"status": "error", "msg": "missing ts"})
-
-    try:
-        import shared_utils
-        current_sec = shared_utils.parse_ts(ts)
-    except Exception as e:
-        logger.warning(f"[ACR_IDENTIFY] Invalid timestamp '{ts}': {e}")
-        return await _json_response({"status": "error", "msg": "invalid ts"})
-
-    audio_path = _find_audio_file()
-    if not audio_path:
-        return await _json_response({
-            "status": "error",
-            "msg": "audio file not available (server may have cleaned it up)",
-        })
-
-    # Determine the gap length from the next mark; fall back to 60s for the last row.
-    gap = 60.0
-    try:
-        import shared_utils
-        sorted_keys = sorted(state.results.keys(), key=shared_utils.parse_ts)
-        if ts in sorted_keys:
-            idx = sorted_keys.index(ts)
-            if idx + 1 < len(sorted_keys):
-                gap = shared_utils.parse_ts(sorted_keys[idx + 1]) - current_sec
-    except Exception as e:
-        logger.warning(f"[ACR_IDENTIFY] Error computing gap for '{ts}': {e}")
-    if gap <= 0:
-        gap = 60.0
-
-    try:
-        from shazamio import Shazam
-        from identifier import _identify_with_acrcloud, _identify_with_aha
-        from aha_api import AhaRateLimitedError
-        import acrcloud
-        from acrcloud import AcrQuotaExceededError
-        from config import AHA_CONFIG
-    except Exception as e:
-        logger.warning(f"[ACR_IDENTIFY] Identify backend unavailable: {e}")
-        return await _json_response({"status": "error", "msg": "identify backend unavailable"})
-
-    try:
-        import shared_utils
-        snippets_dir = Path(state.snippets_dir) if state.snippets_dir else audio_path.parent / "snippets"
-        snippets_dir.mkdir(parents=True, exist_ok=True)
-
-        shazam_en = Shazam(language='en-US', endpoint_country='US')
-        sliding_windows = shared_utils.get_optimal_sliding_windows(gap)
-        logger.info(f"[ACR_IDENTIFY] {ts} (start={current_sec:.1f}s gap={gap:.1f}s windows={len(sliding_windows)})")
-
-        found = None
-        found_window = None
-        found_source = None
-        aha_hits: list = []
-        aha_rate_limited = False
-        if AHA_CONFIG.get('enabled', True):
-            for i, (offset, d) in enumerate(sliding_windows):
-                logger.info(
-                    " [AHA] Window %d/%d: extract @ %.1fs (offset +%.1fs, dur %.1fs)",
-                    i + 1, len(sliding_windows), current_sec + offset, offset, d,
-                )
-                temp_name = snippets_dir / f"seg_aha_row_{int(time.time() * 1000)}_{i}.wav"
-                try:
-                    result = await _identify_with_aha(
-                        shazam_en, temp_name, current_sec, offset, audio_path, sliding_windows, i,
-                        collect_raw=aha_hits,
-                    )
-                    if result and result != "Unidentified":
-                        found = result
-                        found_window = i + 1
-                        found_source = "aha"
-                        logger.info(f"[ACR_IDENTIFY] {ts} AHA SUCCESS on window {i + 1}: {found}")
-                        break
-                    else:
-                        logger.debug(f"[ACR_IDENTIFY] {ts} AHA no match on window {i + 1}")
-                except AhaRateLimitedError as e:
-                    # 429 through the whole retry ladder: stop firing AHA
-                    # for the remaining windows of this pass and fall
-                    # through to the ACRCloud fallback.
-                    aha_rate_limited = True
-                    logger.warning(
-                        f"[ACR_IDENTIFY] {ts} AHA rate-limited (HTTP 429 x{e.attempts}) — skipping remaining AHA windows, trying ACRCloud"
-                    )
-                    break
-                finally:
-                    try:
-                        if temp_name.exists():
-                            temp_name.unlink()
-                    except OSError:
-                        pass
-        else:
-            logger.debug(f"[ACR_IDENTIFY] {ts} AHA disabled via config, skipping")
-
-        # ACRCloud fallback.
-        raw_hits: list = []
-        acr_quota_exhausted = acrcloud.quota_exhausted()
-        if not found and not acr_quota_exhausted:
-            logger.info(f"[ACR_IDENTIFY] {ts} AHA found no DB match, trying ACRCloud")
-            for i, (offset, d) in enumerate(sliding_windows):
-                logger.info(
-                    " [ACRCloud] Window %d/%d: extract @ %.1fs (offset +%.1fs, dur %.1fs)",
-                    i + 1, len(sliding_windows), current_sec + offset, offset, d,
-                )
-                temp_name = snippets_dir / f"seg_acr_row_{int(time.time() * 1000)}_{i}.wav"
-                try:
-                    result = await _identify_with_acrcloud(
-                        shazam_en, temp_name, current_sec, offset, audio_path, sliding_windows, i,
-                        collect_raw=raw_hits,
-                    )
-                    if result and result != "Unidentified":
-                        found = result
-                        found_window = i + 1
-                        found_source = "acrcloud"
-                        logger.info(f"[ACR_IDENTIFY] {ts} SUCCESS on window {i + 1}: {found}")
-                        break
-                    else:
-                        logger.debug(f"[ACR_IDENTIFY] {ts} no match on window {i + 1}")
-                except AcrQuotaExceededError as e:
-                    # Account limit confirmed live: the module flag now
-                    # blocks every later ACR call in this process; stop
-                    # firing the remaining windows of this pass too.
-                    acr_quota_exhausted = True
-                    acrcloud._quota_exhausted = True
-                    logger.warning(
-                        f"[ACR_IDENTIFY] {ts} ACRCloud quota exceeded (code {e.code}) — skipping remaining ACR windows"
-                    )
-                    break
-                finally:
-                    try:
-                        if temp_name.exists():
-                            temp_name.unlink()
-                    except OSError:
-                        pass
-        elif acr_quota_exhausted:
-            logger.warning(f"[ACR_IDENTIFY] {ts} ACRCloud quota already exhausted (3003) this run — skipping ACR fallback")
-
-        # Best raw hit (first window that recognized anything), even
-        # when DB resolve failed — this is what the user inspects manually.
-        best_raw = aha_hits[0] if aha_hits else (raw_hits[0] if raw_hits else None)
-        raw_source = "aha" if aha_hits else ("acrcloud" if raw_hits else None)
-        detail_payload = None
-        candidates_payload = None
-        if best_raw:
-            detail_payload = best_raw.get('detail')
-            candidates_payload = best_raw.get('candidates')
-
-        if found:
-            # Identified song text is stored verbatim — no CV stripping or
-            # artist-name normalization.
-            display = found
-            if state.results_file_path:
-                update_results_line(Path(state.results_file_path), ts, display)
-            state.results[ts] = display
-            _note_row_key(ts, display=display)
-            # Explicit user fix: clear any manual-review flag
-            state.flagged_ts.discard(ts)
-            # Commit to progress.json immediately (quit must keep this result)
-            save_progress_file()
-            refresh_bilibili_results()
-            logger.info(f"[ACR_IDENTIFY] {ts} -> {display} (via {found_source})")
-            return await _json_response({
-                "status": "ok", "identified": True, "song": display,
-                "window": found_window, "source": found_source,
-                "detail": detail_payload,
-                "candidates": candidates_payload,
-                "raw_windows": len(raw_hits) + len(aha_hits),
-                "aha_rate_limited": aha_rate_limited,
-                "acr_quota_exceeded": acr_quota_exhausted,
-            })
-
-        logger.info(f"[ACR_IDENTIFY] {ts}: no match (raw_hits={len(raw_hits)} aha_hits={len(aha_hits)})")
-        if best_raw:
-            # Recognized but no DB match/discard — still return
-            # the full details so the user can identify manually.
-            return await _json_response({
-                "status": "ok", "identified": False,
-                "msg": "ACRCloud recognized audio but no database match",
-                "source": raw_source,
-                "detail": detail_payload, "candidates": candidates_payload,
-                "raw_windows": len(raw_hits) + len(aha_hits),
-                "aha_rate_limited": aha_rate_limited,
-                "acr_quota_exceeded": acr_quota_exhausted,
-            })
-        if acr_quota_exhausted and not aha_hits:
-            msg = "ACRCloud quota exceeded (requests limit reached — upgrade or wait for the plan reset)"
-        elif acr_quota_exhausted:
-            msg = "AHA found no match; ACRCloud quota exceeded (requests limit reached)"
-        elif aha_rate_limited:
-            msg = "AHA rate-limited; ACRCloud found no match"
-        else:
-            msg = "ACRCloud found no match"
-        return await _json_response({"status": "ok", "identified": False, "msg": msg, "raw_windows": 0, "aha_rate_limited": aha_rate_limited, "acr_quota_exceeded": acr_quota_exhausted})
-    except Exception as e:
-        logger.warning(f"[ACR_IDENTIFY] Unexpected error for '{ts}': {e}")
-        return await _json_response({"status": "error", "msg": str(e)})
-
-
 def _summarize_identify_source(raw_hits: list, song=None, window=None, disabled=False, blocked=None) -> Dict[str, Any]:
-    """Build one engine's side-by-side payload for /identify_all.
+    """Build one engine's side-by-side payload for the re-identify modal.
 
     Args:
         raw_hits: raw recognize dicts collected across windows (first = best).
         song: resolved DB display string, or None when no DB match.
         window: 1-based window index where the DB match was found.
         disabled: True when the engine was skipped via config.
-        blocked: None, or a reason string when live probing was cut short
-            (e.g. "rate_limited" after the endpoint 429-ed every attempt).
+        blocked: None, or a reason string when probing was cut short
+            ("rate_limited", "quota_exceeded", or "cooldown" for a skip
+            after an earlier rate limit was confirmed this process).
     """
     best = raw_hits[0] if raw_hits else None
     detail = best.get('detail') if isinstance(best, dict) else None
@@ -1571,6 +1389,18 @@ async def _run_identify_all_job(job_id: str, ts: str, prep: Dict[str, Any]) -> N
         return
     query_engines = set(job.get("query_engines") or IDENT_ENGINES)
     kept = dict(job.get("cached") or {})
+    stop_event = threading.Event()
+    job["stop_event"] = stop_event
+    all_futures: set = set()
+
+    def _consume_done(fut):
+        """Cancel/consume detached engine tasks without warning noise."""
+        try:
+            if not fut.cancelled():
+                fut.exception()
+        except Exception:
+            pass
+
     try:
         from shazamio import Shazam
         from identifier import (
@@ -1579,6 +1409,7 @@ async def _run_identify_all_job(job_id: str, ts: str, prep: Dict[str, Any]) -> N
             _recognize_aha_snippet,
             _recognize_acrcloud_snippet,
         )
+        import aha_api
         from aha_api import AhaRateLimitedError
         import acrcloud
         from acrcloud import AcrQuotaExceededError
@@ -1588,6 +1419,7 @@ async def _run_identify_all_job(job_id: str, ts: str, prep: Dict[str, Any]) -> N
         job["done"] = True
         job["error"] = "identify backend unavailable"
         job["finished_at"] = time.time()
+        release_ident_slot()
         return
 
     try:
@@ -1607,9 +1439,14 @@ async def _run_identify_all_job(job_id: str, ts: str, prep: Dict[str, Any]) -> N
         aha_enabled = AHA_CONFIG.get('enabled', True)
         if not aha_enabled:
             logger.debug(f"[IDENTIFY_ALL] {ts} AHA disabled via config, skipping")
-        aha_rate_limited = False  # set once the endpoint 429s through the retry ladder
+        # AHA in-process stop-flag: true once a full 429 ladder was confirmed
+        # anywhere in this process (auto pass or an earlier sweep). A fresh
+        # scan clears it in handle_identify_all_start.
+        aha_rate_limited = aha_api.rate_limited()
+        if aha_rate_limited:
+            logger.warning(f"[IDENTIFY_ALL] {ts} AHA rate-limited earlier this process — skipping without HTTP")
         # ACR in-process quota stop-flag: true once code 3003 was confirmed
-        # anywhere in this process (auto path, /acr_identify, or this sweep).
+        # anywhere in this process (auto path or this sweep).
         acr_quota_exhausted = acrcloud.quota_exhausted()
 
         shazam_raw: list = []
@@ -1685,7 +1522,9 @@ async def _run_identify_all_job(job_id: str, ts: str, prep: Dict[str, Any]) -> N
                     tasks[fut] = "shazam"
                     job["engines"]["shazam"] = {"status": "running"}
                 if "aha" in query_engines and aha_enabled and not found["aha"] and not aha_rate_limited:
-                    fut = asyncio.ensure_future(_recognize_aha_snippet(shazam_en, temp_name, collect_raw=aha_raw))
+                    fut = asyncio.ensure_future(_recognize_aha_snippet(
+                        shazam_en, temp_name, collect_raw=aha_raw, stop_event=stop_event
+                    ))
                     tasks[fut] = "aha"
                     job["engines"]["aha"] = {"status": "running"}
                 if "acrcloud" in query_engines and not found["acrcloud"] and not acr_quota_exhausted:
@@ -1694,6 +1533,7 @@ async def _run_identify_all_job(job_id: str, ts: str, prep: Dict[str, Any]) -> N
                     job["engines"]["acrcloud"] = {"status": "running"}
                 if not tasks:
                     break
+                all_futures.update(tasks)
 
                 # Resolve engines one-by-one so the progress modal updates
                 # as each request finishes, not only after the whole window.
@@ -1705,10 +1545,11 @@ async def _run_identify_all_job(job_id: str, ts: str, prep: Dict[str, Any]) -> N
                         try:
                             outcome = fut.result()
                         except AhaRateLimitedError as e:
-                            # Server is 429-ing everything now. Stop firing
-                            # AHA for the remaining windows of THIS sweep;
-                            # the next sweep (next mark / re-identify click)
-                            # retries normally with the backoff ladder.
+                            # Server is 429-ing everything now. Record the
+                            # process-wide cooldown and stop firing AHA for
+                            # the rest of this sweep. Only a fresh scan
+                            # clears the flag and re-tests the endpoint.
+                            aha_api.mark_rate_limited()
                             aha_rate_limited = True
                             job["engines"][label] = {"status": "rate_limited"}
                             logger.warning(
@@ -1778,6 +1619,15 @@ async def _run_identify_all_job(job_id: str, ts: str, prep: Dict[str, Any]) -> N
         logger.warning(f"[IDENTIFY_ALL] Unexpected error for '{ts}': {e}")
         job["error"] = str(e)
     finally:
+        # A cancelled/failed job must not leave detached engine tasks (and
+        # their HTTP retries) running. Cancel them and signal the AHA
+        # ladder's stop event before freeing the single-flight slot.
+        for fut in list(all_futures):
+            if not fut.done():
+                fut.cancel()
+                fut.add_done_callback(_consume_done)
+        stop_event.set()
+        release_ident_slot()
         job["done"] = True
         job["finished_at"] = time.time()
 
@@ -1825,6 +1675,14 @@ async def handle_identify_all_start(request: web.Request) -> web.Response:
         missing.remove("aha")
         cached["aha"] = _compact_ident_summary(_summarize_identify_source([], disabled=True))
 
+    # Only real engine work needs the slot; fully cached clicks stay instant.
+    if missing and not try_acquire_ident_slot():
+        logger.info(f"[IDENTIFY_ALL] {ts} busy — another identification sweep is running")
+        return await _json_response({
+            "status": "busy",
+            "msg": "another identification is running — try again shortly",
+        })
+
     _prune_identify_jobs()
     job_id = uuid.uuid4().hex[:12]
     job: Dict[str, Any] = {
@@ -1857,7 +1715,16 @@ async def handle_identify_all_start(request: web.Request) -> web.Response:
         }
         logger.info(f"[IDENTIFY_ALL] {ts} job {job_id} served from session cache (no engine calls)")
     else:
-        task = asyncio.create_task(_run_identify_all_job(job_id, ts, prep))
+        if fresh:
+            # Explicit rescan overrides the process-wide AHA cooldown.
+            # Done after winning the slot so a "busy" request can't clear it.
+            import aha_api
+            aha_api.clear_rate_limit()
+        try:
+            task = asyncio.create_task(_run_identify_all_job(job_id, ts, prep))
+        except Exception:
+            release_ident_slot()
+            raise
         job["task"] = task
         logger.info(
             f"[IDENTIFY_ALL] {ts} job {job_id} started ({total} windows, "
@@ -1908,6 +1775,11 @@ async def handle_identify_all_cancel(request: web.Request) -> web.Response:
     job = _identify_jobs.get(job_id) if job_id else None
     if not job:
         return await _json_response({"status": "ok", "msg": "unknown job"})
+    # Signal the in-flight AHA ladder first: asyncio.to_thread can't kill a
+    # thread mid-backoff, so the retry loop checks this event between POSTs.
+    stop_event = job.get("stop_event")
+    if stop_event is not None:
+        stop_event.set()
     task = job.get("task")
     try:
         if task and not task.done():
@@ -1916,173 +1788,6 @@ async def handle_identify_all_cancel(request: web.Request) -> web.Response:
         logger.warning(f"[IDENTIFY_ALL] Error cancelling job {job_id}: {e}")
     job["cancelled"] = True
     return await _json_response({"status": "ok"})
-
-
-async def handle_identify_all(request: web.Request) -> web.Response:
-    """Handle /identify_all endpoint - re-identify one row with all 3 engines.
-
-    Runs Shazam (shazamio), AHA Music and ACRCloud over the same
-    sliding windows (one audio extraction per window, engines queried
-    concurrently) and returns each engine's best result side-by-side so
-    the user can pick which one to apply to the row. Nothing is written
-    to results.txt here — the frontend applies the chosen song via the
-    existing /update_result endpoint.
-
-    Query params:
-        ts: Timestamp of the row to identify (e.g. "1:30")
-    """
-    ts = request.query.get('ts')
-    if not ts:
-        return await _json_response({"status": "error", "msg": "missing ts"})
-
-    try:
-        import shared_utils
-        current_sec = shared_utils.parse_ts(ts)
-    except Exception as e:
-        logger.warning(f"[IDENTIFY_ALL] Invalid timestamp '{ts}': {e}")
-        return await _json_response({"status": "error", "msg": "invalid ts"})
-
-    audio_path = _find_audio_file()
-    if not audio_path:
-        return await _json_response({
-            "status": "error",
-            "msg": "audio file not available (server may have cleaned it up)",
-        })
-
-    # Determine the gap length from the next mark; fall back to 60s for the last row.
-    gap = 60.0
-    try:
-        import shared_utils
-        sorted_keys = sorted(state.results.keys(), key=shared_utils.parse_ts)
-        if ts in sorted_keys:
-            idx = sorted_keys.index(ts)
-            if idx + 1 < len(sorted_keys):
-                gap = shared_utils.parse_ts(sorted_keys[idx + 1]) - current_sec
-    except Exception as e:
-        logger.warning(f"[IDENTIFY_ALL] Error computing gap for '{ts}': {e}")
-    if gap <= 0:
-        gap = 60.0
-
-    try:
-        from shazamio import Shazam
-        from identifier import (
-            _extract_audio_segment,
-            _recognize_shazam_snippet,
-            _recognize_aha_snippet,
-            _recognize_acrcloud_snippet,
-        )
-        from aha_api import AhaRateLimitedError
-        import acrcloud
-        from acrcloud import AcrQuotaExceededError
-        from config import AHA_CONFIG
-    except Exception as e:
-        logger.warning(f"[IDENTIFY_ALL] Identify backend unavailable: {e}")
-        return await _json_response({"status": "error", "msg": "identify backend unavailable"})
-
-    try:
-        import shared_utils
-        snippets_dir = Path(state.snippets_dir) if state.snippets_dir else audio_path.parent / "snippets"
-        snippets_dir.mkdir(parents=True, exist_ok=True)
-
-        shazam = Shazam(language='ja-JP', endpoint_country='JP')
-        shazam_en = Shazam(language='en-US', endpoint_country='US')
-        sliding_windows = shared_utils.get_optimal_sliding_windows(gap)
-        logger.info(f"[IDENTIFY_ALL] {ts} (start={current_sec:.1f}s gap={gap:.1f}s windows={len(sliding_windows)})")
-
-        aha_enabled = AHA_CONFIG.get('enabled', True)
-        if not aha_enabled:
-            logger.debug(f"[IDENTIFY_ALL] {ts} AHA disabled via config, skipping")
-        aha_rate_limited = False  # set once the endpoint 429s through the retry ladder
-        # ACR in-process quota stop-flag: true once code 3003 was confirmed
-        # anywhere in this process (auto path, /acr_identify, or this sweep).
-        acr_quota_exhausted = acrcloud.quota_exhausted()
-
-        shazam_raw: list = []
-        aha_raw: list = []
-        acr_raw: list = []
-        found = {"shazam": None, "aha": None, "acrcloud": None}
-        found_window = {"shazam": None, "aha": None, "acrcloud": None}
-
-        for i, (offset, d) in enumerate(sliding_windows):
-            if found["shazam"] and (found["aha"] or not aha_enabled or aha_rate_limited) and (found["acrcloud"] or acr_quota_exhausted):
-                break
-            logger.info(
-                " [IDENTIFY_ALL] Window %d/%d: extract @ %.1fs (offset +%.1fs, dur %.1fs)",
-                i + 1, len(sliding_windows), current_sec + offset, offset, d,
-            )
-            temp_name = snippets_dir / f"seg_all_row_{int(time.time() * 1000)}_{i}.wav"
-            try:
-                ok = await _extract_audio_segment(
-                    audio_path, current_sec, offset, d, temp_name
-                )
-                if not ok:
-                    logger.debug(f"[IDENTIFY_ALL] {ts} window {i + 1}: extraction failed, skipping")
-                    continue
-
-                jobs = []
-                labels = []
-                if not found["shazam"]:
-                    jobs.append(_recognize_shazam_snippet(shazam, shazam_en, temp_name, collect_raw=shazam_raw))
-                    labels.append("shazam")
-                if aha_enabled and not found["aha"] and not aha_rate_limited:
-                    jobs.append(_recognize_aha_snippet(shazam_en, temp_name, collect_raw=aha_raw))
-                    labels.append("aha")
-                if not found["acrcloud"] and not acr_quota_exhausted:
-                    jobs.append(_recognize_acrcloud_snippet(shazam_en, temp_name, collect_raw=acr_raw))
-                    labels.append("acrcloud")
-                if not jobs:
-                    break
-
-                outcomes = await asyncio.gather(*jobs, return_exceptions=True)
-                for label, outcome in zip(labels, outcomes):
-                    if isinstance(outcome, AhaRateLimitedError):
-                        # Endpoint 429-ed through the retry ladder: stop
-                        # firing AHA for the rest of this sweep.
-                        aha_rate_limited = True
-                        logger.warning(
-                            f"[IDENTIFY_ALL] {ts} AHA rate-limited (HTTP 429 x{outcome.attempts}) — skipping remaining AHA windows this sweep"
-                        )
-                        continue
-                    if isinstance(outcome, AcrQuotaExceededError):
-                        # Account limit confirmed: stop firing ACR for the
-                        # rest of this sweep; the module flag blocks every
-                        # later call in this process.
-                        acr_quota_exhausted = True
-                        acrcloud._quota_exhausted = True
-                        logger.warning(
-                            f"[IDENTIFY_ALL] {ts} ACRCloud quota exceeded (code {outcome.code}) — skipping remaining ACR windows this sweep"
-                        )
-                        continue
-                    if isinstance(outcome, Exception):
-                        logger.warning(f"[IDENTIFY_ALL] {ts} {label} window {i + 1} error: {outcome}")
-                        continue
-                    if outcome and outcome != "Unidentified":
-                        found[label] = outcome
-                        found_window[label] = i + 1
-                        logger.info(f"[IDENTIFY_ALL] {ts} {label.upper()} SUCCESS on window {i + 1}: {outcome}")
-                    else:
-                        logger.debug(f"[IDENTIFY_ALL] {ts} {label} no DB match on window {i + 1}")
-            finally:
-                try:
-                    if temp_name.exists():
-                        temp_name.unlink()
-                except OSError:
-                    pass
-
-        results = {
-            "shazam": _summarize_identify_source(shazam_raw, found["shazam"], found_window["shazam"]),
-            "aha": _summarize_identify_source(aha_raw, found["aha"], found_window["aha"], disabled=not aha_enabled, blocked="rate_limited" if aha_rate_limited else None),
-            "acrcloud": _summarize_identify_source(acr_raw, found["acrcloud"], found_window["acrcloud"], blocked="quota_exceeded" if acr_quota_exhausted else None),
-        }
-        logger.info(
-            f"[IDENTIFY_ALL] {ts} done: shazam={found['shazam']!r} aha={found['aha']!r} acrcloud={found['acrcloud']!r}"
-            + (f" (aha rate-limited)" if aha_rate_limited else "")
-            + (f" (acr quota-exceeded)" if acr_quota_exhausted else "")
-        )
-        return await _json_response({"status": "ok", "ts": ts, "results": results})
-    except Exception as e:
-        logger.warning(f"[IDENTIFY_ALL] Unexpected error for '{ts}': {e}")
-        return await _json_response({"status": "error", "msg": str(e)})
 
 
 async def handle_toggle_flag(request: web.Request) -> web.Response:
@@ -2185,9 +1890,6 @@ def create_app() -> web.Application:
     app.router.add_get('/get_song_data', handle_get_song_data)
     app.router.add_get('/update_result', handle_update_result)
     app.router.add_get('/song_key_from_display', handle_song_key_from_display)
-    app.router.add_get('/acr_identify', handle_acr_identify)
-    app.router.add_get('/aha_identify', handle_acr_identify)  # alias: same ACRCloud -> AHA flow
-    app.router.add_get('/identify_all', handle_identify_all)
     app.router.add_get('/identify_all_start', handle_identify_all_start)
     app.router.add_get('/identify_all_job', handle_identify_all_job)
     app.router.add_get('/identify_all_cancel', handle_identify_all_cancel)

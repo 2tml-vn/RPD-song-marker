@@ -65,6 +65,39 @@ class AhaRateLimitedError(Exception):
             f"({self.wait_seconds:.1f}s total backoff)"
         )
 
+
+class AhaCancelledError(Exception):
+    """AHA ladder aborted by a caller-supplied stop event.
+
+    Used by cancelled /identify_all jobs so a thread already sleeping in
+    backoff exits quietly instead of firing another POST.
+    """
+
+
+# In-process stop-flag: once the endpoint confirms a per-IP rate limit
+# (429 on every retry attempt), further requests this process are pure
+# waste until restart or an explicit fresh scan. Mirrors acrcloud.py's
+# _quota_exhausted. RAM only, never persisted.
+_rate_limited = False
+
+
+def rate_limited() -> bool:
+    """True once a full 429 ladder was confirmed this process."""
+    return _rate_limited
+
+
+def mark_rate_limited() -> None:
+    """Record a confirmed 429 ladder (no further HTTP until reset)."""
+    global _rate_limited
+    _rate_limited = True
+
+
+def clear_rate_limit() -> None:
+    """Explicitly re-enable AHA (used by a fresh=1 re-identify scan)."""
+    global _rate_limited
+    _rate_limited = False
+
+
 try:
     # Preferred: shared config (URL / timeout / enabled via env).
     from config import AHA_CONFIG  # type: ignore
@@ -315,10 +348,9 @@ def _wedge_probe(s, probe_url: str) -> None:
         )
 
 
-def _post_sync(mime: str, filename: str, file_path_str: str, url: str, timeout: int) -> Dict[str, Any]:
+def _post_sync(mime: str, filename: str, file_path_str: str, url: str, timeout: int,
+               stop_event=None) -> Dict[str, Any]:
     """Blocking AHA identify call (runs inside ``asyncio.to_thread``).
-
-    Changes vs the pre-retry version:
 
     - The snippet is read fully into memory and uploaded as ``data=`` —
       no ``local_path``, so curl never keeps a file handle open after a
@@ -327,10 +359,15 @@ def _post_sync(mime: str, filename: str, file_path_str: str, url: str, timeout: 
       re-sent with an exponential backoff ladder
       (``AHA_RETRY_BASE_WAIT * 2^attempt`` + jitter, honoring a
       ``Retry-After`` header when present).
+    - No per-call warm-up GET: the Session is per-call and discarded, so
+      its cookies never survive to the POST. It only doubled traffic.
+    - ``stop_event`` (optional threading.Event) is checked between attempts
+      so a cancelled job stops posting instead of sleeping out backoff.
 
     Raises:
         AhaRateLimitedError: HTTP 429 on every attempt — propagate so
             sweeps can skip AHA and the UI can show "rate-limited".
+        AhaCancelledError: stop_event was set during the ladder.
         HTTPError: other non-2xx statuses (unchanged behavior).
         Exception: last transport error when attempts exhaust.
     """
@@ -351,21 +388,9 @@ def _post_sync(mime: str, filename: str, file_path_str: str, url: str, timeout: 
     probe_url = _probe_root(url)
     req_timeouts = _timeouts(timeout)
     try:
-        try:
-            # Warm-up: fetch session cookies like the browser client does.
-            # Best-effort only — a warm-up failure must not fail the call.
-            wu_t0 = time.monotonic()
-            s.get(probe_url, headers=HEADERS, timeout=req_timeouts)
-            logger.debug(
-                "[AHA] Warm-up GET %s OK in %.2fs", probe_url,
-                time.monotonic() - wu_t0,
-            )
-        except Exception as e:
-            # INFO (not DEBUG): a wedge that starts between calls is only
-            # visible here, and it is exactly what flags the episode start.
-            logger.info(f"[AHA] Warm-up GET {probe_url} failed (continuing): {e}")
-
         for attempt in range(1, attempts + 1):
+            if stop_event is not None and stop_event.is_set():
+                raise AhaCancelledError()
             # Fresh mime per attempt: curl consumes the multipart body.
             mp = CurlMime()
             mp.addpart(name="sample", content_type=mime,
@@ -385,7 +410,8 @@ def _post_sync(mime: str, filename: str, file_path_str: str, url: str, timeout: 
                 logger.info(
                     f"[AHA] Transport error (attempt {attempt}/{attempts}): {e} — retrying in {wait:.1f}s"
                 )
-                time.sleep(wait)
+                if stop_event is not None and stop_event.wait(wait):
+                    raise AhaCancelledError()
                 continue
 
             if r.status_code in _RETRIABLE_STATUSES:
@@ -404,7 +430,8 @@ def _post_sync(mime: str, filename: str, file_path_str: str, url: str, timeout: 
                     "[AHA] HTTP %s (attempt %d/%d) — retrying in %.1fs",
                     r.status_code, attempt, attempts, wait,
                 )
-                time.sleep(wait)
+                if stop_event is not None and stop_event.wait(wait):
+                    raise AhaCancelledError()
                 continue
 
             r.raise_for_status()
@@ -412,6 +439,7 @@ def _post_sync(mime: str, filename: str, file_path_str: str, url: str, timeout: 
 
         # Attempt ladder exhausted without a usable response.
         if last_status == 429:
+            mark_rate_limited()
             logger.warning(
                 "[AHA] rate-limited: HTTP 429 on all %d attempts (%.1fs total backoff) — reporting rate_limited",
                 attempts, total_backoff,
@@ -432,7 +460,7 @@ def _post_sync(mime: str, filename: str, file_path_str: str, url: str, timeout: 
             pass
 
 
-async def recognize(file_path, timeout=None) -> Optional[Dict[str, Any]]:
+async def recognize(file_path, timeout=None, stop_event=None) -> Optional[Dict[str, Any]]:
     """
     Identifies audio using the AHA Music endpoint.
     Returns a dict with 'title', 'en_title', 'artist' plus
@@ -441,11 +469,23 @@ async def recognize(file_path, timeout=None) -> Optional[Dict[str, Any]]:
     Returns None if not found.
 
     Raises AhaRateLimitedError when the endpoint answers HTTP 429 on
-    every retry attempt (never converted to a silent None / "no match").
+    every retry attempt (never converted to a silent None / "no match"),
+    or when a full ladder was already confirmed this process (fast-exit,
+    no HTTP). stop_event, when set, aborts an in-flight retry ladder.
     """
     if not AHA_CONFIG.get('enabled', True):
         logger.debug("[AHA] Disabled via config (AHA_ENABLED=0), skipping")
         return None
+
+    # Fast-exit: one confirmed 429 ladder disables AHA for this process,
+    # just like acrcloud.py's quota flag. Only a restart or an explicit
+    # clear_rate_limit() (fresh scan) re-enables it.
+    if _rate_limited:
+        try:
+            attempts = max(1, int(AHA_CONFIG.get('retry_attempts', 5)))
+        except (TypeError, ValueError):
+            attempts = 5
+        raise AhaRateLimitedError(attempts, 0.0)
 
     cfg_timeout = AHA_CONFIG.get('timeout', 30)
     try:
@@ -471,11 +511,14 @@ async def recognize(file_path, timeout=None) -> Optional[Dict[str, Any]]:
     logger.debug(f"[AHA] Sending request to {url}, file size: {file_size} bytes")
 
     try:
-        payload = await asyncio.to_thread(_post_sync, mime, filename, str(p), url, tout)
+        payload = await asyncio.to_thread(_post_sync, mime, filename, str(p), url, tout, stop_event)
     except AhaRateLimitedError:
         # Propagate: sweeps catch this to skip remaining AHA windows and
         # the UI reports "rate-limited" instead of a fake "no match".
         raise
+    except AhaCancelledError:
+        logger.debug("[AHA] Ladder cancelled before a usable response")
+        return None
     except Exception as e:
         logger.warning(f"[AHA] Network error after retries: {e}")
         return None

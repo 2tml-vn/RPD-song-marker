@@ -53,7 +53,7 @@ ENDPOINT = '/v1/identify'
 
 # Module-level sessions for connection pooling, keyed by event loop.
 # The ACR API is called from two different loops: the main asyncio.run()
-# loop and the aiohttp server thread's loop (see handle_acr_identify).
+# loop and the aiohttp server thread's loop (see /identify_all_start).
 # aiohttp binds a ClientSession/connector to its creating loop, so a single
 # shared session raises "attached to a different loop" on use/close.
 # Keep one session per loop instead of a single global.

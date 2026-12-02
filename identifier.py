@@ -93,8 +93,7 @@ async def _recognize_shazam_snippet(
     takes a ready file instead of extracting a window. Raw hits are
     appended to ``collect_raw`` (even when DB resolve fails/discards)
     as ``{"title", "artist", "track_id", "detail", "candidates"}`` so
-    callers such as the /identify_all endpoint can surface all engines
-    side-by-side.
+    re-identify callers can surface all engines side-by-side.
 
     Returns:
         Resolved display name, "Unidentified" for wrong-matches, or
@@ -185,15 +184,17 @@ async def _recognize_aha_snippet(
     shazam_en,
     snippet_path: Path,
     collect_raw: Optional[list] = None,
+    stop_event=None,
 ) -> Optional[str]:
     """
     Recognize an already-extracted audio snippet with AHA Music.
 
     Same contract as :func:`_identify_with_aha` but takes a ready
-    file instead of extracting a window.
+    file instead of extracting a window. ``stop_event`` aborts the retry
+    ladder when a re-identify job is cancelled.
     """
     try:
-        aha_result = await aha_api.recognize(str(snippet_path))
+        aha_result = await aha_api.recognize(str(snippet_path), stop_event=stop_event)
 
         if aha_result:
             if collect_raw is not None:
@@ -223,6 +224,9 @@ async def _recognize_aha_snippet(
         else:
             logger.debug(" [AHA] No result from recognition")
             return None
+    except aha_api.AhaCancelledError:
+        logger.debug(" [AHA] Recognition cancelled by caller")
+        return None
     except aha_api.AhaRateLimitedError:
         # Endpoint answers 429 to everything now. Re-raise so the calling
         # sweep can stop re-firing AHA windows and surface a real
@@ -348,8 +352,8 @@ async def _identify_with_shazam(
 
     Args:
         collect_raw: optional list that each raw Shazam hit is appended
-            to (even when DB resolve fails/discards), so callers such as
-            the /identify_all endpoint can surface all engines side-by-side.
+            to (even when DB resolve fails/discards), so the re-identify
+            job can surface all engines side-by-side.
 
     Returns:
         Song name if identified, None otherwise
@@ -378,8 +382,8 @@ async def _identify_with_acrcloud(
 
     Args:
         collect_raw: optional list that each raw acr_result dict is appended
-            to (even when DB resolve fails/discards), so callers such as the
-            /acr_identify endpoint can surface full ACRCloud details.
+            to (even when DB resolve fails/discards), so the re-identify
+            job can surface full ACRCloud details.
 
     Returns:
         Song name if identified, None otherwise
@@ -410,8 +414,8 @@ async def _identify_with_aha(
 
     Args:
         collect_raw: optional list that each raw aha_result dict is appended
-            to (even when DB resolve fails/discards), so callers such as the
-            /acr_identify endpoint can surface full details.
+            to (even when DB resolve fails/discards), so the re-identify
+            job can surface full details.
 
     Returns:
         Song name if identified, None otherwise
@@ -511,7 +515,13 @@ async def identify_song(
     # Phase 2: AHA Music Fallback (public ACRCloud-DB proxy, no credentials)
     aha_raw: list = []
     aha_blocked = None
-    if AHA_CONFIG.get('enabled', True):
+    if aha_api.rate_limited():
+        # A full 429 ladder was already confirmed this process. Skip the
+        # whole phase without a single HTTP request; report "cooldown" so
+        # the cache slot is filled (no re-ask) without a duplicate toast.
+        logger.warning("[IDENTIFY] Phase 2 (AHA) skipped — rate-limited earlier this process")
+        _report("aha", aha_raw, blocked="cooldown")
+    elif AHA_CONFIG.get('enabled', True):
         logger.info("[IDENTIFY] Phase 2: AHA Music Fallback")
 
         for i, (offset, d) in enumerate(sliding_windows):
@@ -525,10 +535,10 @@ async def identify_song(
                         sliding_windows, i, collect_raw=aha_raw,
                     )
                 except aha_api.AhaRateLimitedError as e:
-                    # Endpoint is 429-ing everything. Report and stop
-                    # re-firing AHA for the remaining windows of THIS
-                    # pass; the next pass (next mark / next re-identify)
-                    # retries normally. No global cooldown.
+                    # Endpoint is 429-ing everything. Record the process-wide
+                    # cooldown, report and stop re-firing AHA for the remaining
+                    # windows of this pass. Only a fresh scan re-enables AHA.
+                    aha_api.mark_rate_limited()
                     aha_blocked = "rate_limited"
                     logger.warning(
                         "[IDENTIFY] AHA rate-limited (HTTP 429 x%d) — skipping remaining %d AHA window(s) this pass, falling to ACRCloud",

@@ -649,6 +649,12 @@ function identifyRowWithAll(ts, btn, fresh = false) {
         return r.json();
     })
     .then(res => {
+        if (res.status === "busy") {
+            showToast(res.msg || "Identification busy — try again shortly", "#f57c00");
+            delete identifyJobsByTs[ts];
+            refreshAcrButtons();
+            return;
+        }
         if (res.status === "ok" && res.job) {
             if (identifyJobsByTs[ts] !== "pending") {
                 // Cancelled while the start request was in flight —
@@ -852,6 +858,9 @@ function showIdentifyAllModal(ts, results, fromCache = false) {
             } else if (r.song) {
                 badge.textContent = `match (w${r.window || "?"})`;
                 badge.style.cssText = "font-size: 10px; color: #fff; background: #2e7d32; border-radius: 3px; padding: 1px 6px;";
+            } else if (r.blocked === "cooldown") {
+                badge.textContent = "⏸ skipped (429 earlier)";
+                badge.style.cssText = "font-size: 10px; color: #000; background: #ffcc80; border-radius: 3px; padding: 1px 6px;";
             } else if (r.blocked === "rate_limited") {
                 badge.textContent = "⏸ rate-limited (429)";
                 badge.style.cssText = "font-size: 10px; color: #000; background: #ffb74d; border-radius: 3px; padding: 1px 6px;";
@@ -871,7 +880,8 @@ function showIdentifyAllModal(ts, results, fromCache = false) {
             const songLine = document.createElement("div");
             songLine.style.cssText = "font-weight: bold; color: #fff; margin-bottom: 2px; user-select: text;";
             songLine.textContent = r.song
-                || (r.blocked === "rate_limited" ? "(rate-limited — endpoint returned 429, not queried)"
+                || (r.blocked === "cooldown" ? "(skipped — AHA hit a 429 earlier this session)"
+                    : r.blocked === "rate_limited" ? "(rate-limited — endpoint returned 429, not queried)"
                     : r.blocked === "quota_exceeded" ? "(quota exceeded — ACRCloud: requests limit exceeded)"
                     : "(no database match)");
             if (!r.song) songLine.style.color = "#888";

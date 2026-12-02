@@ -262,30 +262,38 @@ async def main():
                     break
 
         if target:
-            idx = sorted_keys.index(target)
-            current_sec = shared_utils.parse_ts(target)
+            if not server.try_acquire_ident_slot():
+                # A re-identify job owns the engines right now. Leave the
+                # row Processing... and retry on the next loop tick.
+                await asyncio.sleep(1)
+                continue
+            try:
+                idx = sorted_keys.index(target)
+                current_sec = shared_utils.parse_ts(target)
 
-            gap = (shared_utils.parse_ts(sorted_keys[idx + 1]) - current_sec) if idx + 1 < len(sorted_keys) else (video_duration - current_sec if video_duration > current_sec else 120.0)
-            server.state.row_gaps[target] = gap
-            logger.info(f"[TARGET] {target} (Gap: {gap:.1f}s)")
+                gap = (shared_utils.parse_ts(sorted_keys[idx + 1]) - current_sec) if idx + 1 < len(sorted_keys) else (video_duration - current_sec if video_duration > current_sec else 120.0)
+                server.state.row_gaps[target] = gap
+                logger.info(f"[TARGET] {target} (Gap: {gap:.1f}s)")
 
-            def _cache_auto_engine(engine, raw_hits, song=None, window=None, disabled=False, blocked=None):
-                """Remember each engine phase the auto pass actually ran."""
-                server.record_auto_ident_result(
-                    target, gap, engine, raw_hits, song=song, window=window,
-                    disabled=disabled, blocked=blocked,
+                def _cache_auto_engine(engine, raw_hits, song=None, window=None, disabled=False, blocked=None):
+                    """Remember each engine phase the auto pass actually ran."""
+                    server.record_auto_ident_result(
+                        target, gap, engine, raw_hits, song=song, window=window,
+                        disabled=disabled, blocked=blocked,
+                    )
+
+                found_name = await identify_song(
+                    shazam, shazam_en, audio_path, current_sec, gap, snippets_dir,
+                    (idx + 1 == len(sorted_keys)), target,
+                    on_engine_result=_cache_auto_engine,
                 )
-
-            found_name = await identify_song(
-                shazam, shazam_en, audio_path, current_sec, gap, snippets_dir,
-                (idx + 1 == len(sorted_keys)), target,
-                on_engine_result=_cache_auto_engine,
-            )
-            if target in server.state.results:
-                server.state.results[target] = found_name if found_name != "Unidentified" else "Unidentified"
-                if found_name != "Unidentified":
-                    server._note_row_key(target, display=server.state.results[target])
-                save_state()
+                if target in server.state.results:
+                    server.state.results[target] = found_name if found_name != "Unidentified" else "Unidentified"
+                    if found_name != "Unidentified":
+                        server._note_row_key(target, display=server.state.results[target])
+                    save_state()
+            finally:
+                server.release_ident_slot()
         elif server.state.is_finished and not any(res == "Processing..." for res in server.state.results.values()):
             worker_task.cancel()
             try:
