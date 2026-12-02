@@ -641,7 +641,7 @@ function identifyRowWithAll(ts, btn, fresh = false) {
     if (identifyActiveJobTs()) return;
     identifyJobsByTs[ts] = "pending";
     refreshAcrButtons();
-    showToast(fresh ? `Fresh scan of ${ts} in background…` : `Re-identifying ${ts} (reusing cached answers)…`, "#1565c0");
+    showToast(fresh ? `Fresh scan of ${ts} starting…` : `Checking next engine for ${ts}…`, "#1565c0");
     const freshParam = fresh ? "&fresh=1" : "";
     reviewFetch(getReviewServerUrl() + `/identify_all_start?ts=${encodeURIComponent(ts)}${freshParam}`)
     .then(r => {
@@ -663,6 +663,7 @@ function identifyRowWithAll(ts, btn, fresh = false) {
                 return;
             }
             identifyJobsByTs[ts] = res.job;
+            if (res.engine) showToast(`${jrpdEngineLabel(res.engine)} running for ${ts}…`, "#1565c0");
             pollIdentifyAllJob(ts, res.job);
         } else {
             showToast("Identify failed: " + (res.msg || "unknown error"), "#c62828");
@@ -729,7 +730,7 @@ function pollIdentifyAllJob(ts, jobId) {
                 end();
                 // The one moment the video pauses: the results panel is up.
                 jrpdPauseVideoForResults();
-                showIdentifyAllModal(ts, js.results, !!js.from_cache);
+                showIdentifyAllModal(ts, js.results, !!js.from_cache, js.remaining_engines || []);
             } else if (js.done) {
                 end();
                 showToast("Identify failed: no results", "#c62828");
@@ -816,10 +817,11 @@ function applyIdentifyChoice(ts, song, source, overlay) {
  * Each engine card shows its DB-resolved song (if any) plus the raw
  * recognition, and a "Use this" button to apply that engine's song.
  * @param {string} ts - Timestamp of the row
- * @param {Object} results - {shazam, aha, acrcloud} payloads from /identify_all
+ * @param {Object} results - {shazam, aha, acrcloud} payloads; null = not tried yet
  * @param {boolean} [fromCache] - Answers came from this session's cache
+ * @param {string[]} [remainingEngines] - Engines still untried, in pipeline order
  */
-function showIdentifyAllModal(ts, results, fromCache = false) {
+function showIdentifyAllModal(ts, results, fromCache = false, remainingEngines = []) {
     try {
         document.querySelectorAll(".jrpd-identall-modal-overlay").forEach(el => el.remove());
         const order = [
@@ -842,7 +844,9 @@ function showIdentifyAllModal(ts, results, fromCache = false) {
         modal.appendChild(title);
 
         order.forEach(([key, label, color]) => {
-            const r = (results && results[key]) || {};
+            const rawCard = results ? results[key] : undefined;
+            const notTried = rawCard == null; // engine hasn't been asked yet
+            const r = rawCard || {};
             const card = document.createElement("div");
             card.style.cssText = `border: 1px solid ${color}; border-radius: 8px; padding: 10px 12px; margin-bottom: 10px; background: #23233a;`;
 
@@ -852,7 +856,10 @@ function showIdentifyAllModal(ts, results, fromCache = false) {
             nameSpan.textContent = label;
             head.appendChild(nameSpan);
             const badge = document.createElement("span");
-            if (r.disabled) {
+            if (notTried) {
+                badge.textContent = "⏳ not tried";
+                badge.style.cssText = "font-size: 10px; color: #ccc; border: 1px dashed #666; border-radius: 3px; padding: 1px 6px;";
+            } else if (r.disabled) {
                 badge.textContent = "disabled";
                 badge.style.cssText = "font-size: 10px; color: #888; border: 1px solid #555; border-radius: 3px; padding: 1px 6px;";
             } else if (r.song) {
@@ -880,7 +887,8 @@ function showIdentifyAllModal(ts, results, fromCache = false) {
             const songLine = document.createElement("div");
             songLine.style.cssText = "font-weight: bold; color: #fff; margin-bottom: 2px; user-select: text;";
             songLine.textContent = r.song
-                || (r.blocked === "cooldown" ? "(skipped — AHA hit a 429 earlier this session)"
+                || (notTried ? "(not tried yet)"
+                    : r.blocked === "cooldown" ? "(skipped — AHA hit a 429 earlier this session)"
                     : r.blocked === "rate_limited" ? "(rate-limited — endpoint returned 429, not queried)"
                     : r.blocked === "quota_exceeded" ? "(quota exceeded — ACRCloud: requests limit exceeded)"
                     : "(no database match)");
@@ -891,7 +899,7 @@ function showIdentifyAllModal(ts, results, fromCache = false) {
             const rawArtist = r.raw_artist || (r.detail && r.detail.artist) || "?";
             const rawLine = document.createElement("div");
             rawLine.style.cssText = "color: #aaa; margin-bottom: 4px; user-select: text;";
-            rawLine.textContent = `raw: ${rawTitle} - ${rawArtist}`;
+            rawLine.textContent = notTried ? "—" : `raw: ${rawTitle} - ${rawArtist}`;
             card.appendChild(rawLine);
 
             const d = r.detail || {};
@@ -912,7 +920,8 @@ function showIdentifyAllModal(ts, results, fromCache = false) {
 
             const copyBtn = document.createElement("button");
             copyBtn.textContent = "📋 Copy";
-            copyBtn.style.cssText = "padding: 5px 12px; background: #0f3460; color: white; border: none; border-radius: 4px; cursor: pointer;";
+            copyBtn.disabled = notTried;
+            copyBtn.style.cssText = `padding: 5px 12px; background: ${notTried ? "#444" : "#0f3460"}; color: ${notTried ? "#888" : "white"}; border: none; border-radius: 4px; cursor: ${notTried ? "not-allowed" : "pointer"};`;
             copyBtn.onclick = () => {
                 const lines = [
                     r.song ? `Song: ${r.song}` : null,
@@ -946,12 +955,24 @@ function showIdentifyAllModal(ts, results, fromCache = false) {
         const hint = document.createElement("div");
         hint.style.cssText = "color: #888; font-size: 11px; margin-bottom: 10px;";
         hint.textContent = fromCache
-            ? "Cached answers from this session — no engine calls were made. Use “Rescan” for fresh results. Nothing is written until you press “Use this”."
-            : "Nothing is written until you press “Use this”. Raw-only results need a manual add via ➕.";
+            ? "All engines already tried this session — no calls were made. Use “Rescan” for fresh results. Nothing is written until you press “Use this”."
+            : "One engine per click: Shazam → AHA → ACRCloud. “Try next” runs the next untried engine in the background. Nothing is written until you press “Use this”.";
         modal.appendChild(hint);
 
         const footBar = document.createElement("div");
         footBar.style.cssText = "display: flex; gap: 8px; justify-content: flex-end;";
+        if (remainingEngines && remainingEngines.length) {
+            const nextKey = remainingEngines[0];
+            const nextBtn = document.createElement("button");
+            nextBtn.textContent = `⏭ Try next: ${jrpdEngineLabel(nextKey)}`;
+            nextBtn.title = `Run ${jrpdEngineLabel(nextKey)} in the background, then show all results`;
+            nextBtn.style.cssText = "padding: 6px 14px; background: #6a1b9a; color: white; border: none; border-radius: 4px; cursor: pointer; font-weight: bold;";
+            nextBtn.onclick = () => {
+                overlay.remove();
+                identifyRowWithAll(ts);
+            };
+            footBar.appendChild(nextBtn);
+        }
         const rescanBtn = document.createElement("button");
         rescanBtn.textContent = "🔄 Rescan";
         rescanBtn.title = "Ask Shazam + AHA + ACRCloud again, ignoring cached answers";
@@ -1835,12 +1856,15 @@ if (typeof window !== "undefined") {
  * row updates never need to patch titles. The song span's own title (the
  * canonical song text) is deliberately left alone.
  */
+function jrpdEngineLabel(key) {
+    return ({ shazam: "Shazam", aha: "AHA Music", acrcloud: "ACRCloud" })[key] || key || "engine";
+}
+
 function jrpdRowSourceTitle(ts, isProcessing, isGap) {
-    const labels = { shazam: "Shazam", aha: "AHA Music", acrcloud: "ACRCloud" };
     if (isProcessing) return "Identifying… (Shazam → AHA → ACRCloud)";
     if (!ts) return "";
     const engine = (typeof jrpdRowSources !== "undefined" && jrpdRowSources[ts]) || "";
-    if (labels[engine]) return "Source: " + labels[engine];
+    if (engine) return "Source: " + jrpdEngineLabel(engine);
     if (isGap) return "No engine match";
     return "Source: unknown (manual edit)";
 }

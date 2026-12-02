@@ -1614,16 +1614,17 @@ async def _run_identify_all_job(job_id: str, ts: str, prep: Dict[str, Any]) -> N
             "aha": _summarize_identify_source(aha_raw, found["aha"], found_window["aha"], disabled=not aha_enabled, blocked="rate_limited" if aha_rate_limited else None),
             "acrcloud": _summarize_identify_source(acr_raw, found["acrcloud"], found_window["acrcloud"], blocked="quota_exceeded" if acr_quota_exhausted else None),
         }
-        # Keep cached answers for engines that were not queried this sweep;
-        # every slot is now filled, so the next click can be served instantly.
+        # Keep already-answered engines; leave never-tried slots as None so
+        # the next click advances to the next engine in the pipeline.
         merged = {}
         for label in IDENT_ENGINES:
             if label in query_engines:
                 merged[label] = _compact_ident_summary(fresh[label])
             else:
-                merged[label] = kept.get(label) or _compact_ident_summary(fresh[label])
+                merged[label] = kept.get(label)
         job["results"] = merged
         _ident_cache_entry(ts, gap)["results"] = dict(merged)
+        _, job["remaining_engines"] = cached_ident_results(ts, gap)
         logger.info(
             f"[IDENTIFY_ALL] {ts} done: shazam={found['shazam']!r} aha={found['aha']!r} acrcloud={found['acrcloud']!r}"
             + (f" (aha rate-limited)" if aha_rate_limited else "")
@@ -1652,13 +1653,12 @@ async def _run_identify_all_job(job_id: str, ts: str, prep: Dict[str, Any]) -> N
 
 
 async def handle_identify_all_start(request: web.Request) -> web.Response:
-    """Handle /identify_all_start - re-identify one row, reusing session cache.
+    """Handle /identify_all_start - advance a row one engine along the pipeline.
 
-    Only engines with no cached answer are queried (or all of them when
-    fresh=1). When every engine already has an answer — including "no match"
-    and error states — an already-done job is returned with the merged
-    results and from_cache=true, so the browser opens the modal immediately
-    without any engine calls.
+    Default: query only the FIRST engine in shazam -> aha -> acrcloud that has
+    no cached answer this session. Each finished job writes its answer to the
+    cache, so clicking again naturally advances to the next engine. When all
+    three are answered the job is returned done with from_cache=true.
 
     Query params:
         ts: Timestamp of the row to identify (e.g. "1:30")
@@ -1684,15 +1684,34 @@ async def handle_identify_all_start(request: web.Request) -> web.Response:
         aha_enabled = AHA_CONFIG.get('enabled', True)
     except Exception:
         aha_enabled = True
+    try:
+        import aha_api
+        import acrcloud
+    except Exception:
+        aha_api = None
+        acrcloud = None
 
     fresh = str(request.query.get('fresh', '')).lower() in ('1', 'true', 'yes')
     cached, missing = cached_ident_results(ts, prep["gap"], fresh=fresh)
 
-    # A disabled AHA will never be queried, so count it as answered (with a
-    # "disabled" badge) instead of forcing a pointless sweep for it.
+    # Engines that are disabled or already known-blocked never spend a
+    # request, so treat them as answered and let the pipeline move past them.
     if not aha_enabled and "aha" in missing:
         missing.remove("aha")
         cached["aha"] = _compact_ident_summary(_summarize_identify_source([], disabled=True))
+    if not fresh and "aha" in missing and aha_api is not None and aha_api.rate_limited():
+        # A fresh scan re-tests AHA below, so only pre-skip for normal clicks.
+        missing.remove("aha")
+        cached["aha"] = _compact_ident_summary(_summarize_identify_source([], blocked="cooldown"))
+    if "acrcloud" in missing and acrcloud is not None and acrcloud.quota_exhausted():
+        missing.remove("acrcloud")
+        cached["acrcloud"] = _compact_ident_summary(_summarize_identify_source([], blocked="quota_exceeded"))
+
+    # Staged pipeline: one click spends at most one engine. fresh=1 keeps the
+    # old "ask everything" behavior for an explicit full rescan.
+    if not fresh and len(missing) > 1:
+        missing = [missing[0]]
+        logger.info(f"[IDENTIFY_ALL] {ts} staged pipeline: only querying {missing[0]} this click")
 
     # Only real engine work needs the slot; fully cached clicks stay instant.
     if missing and not try_acquire_ident_slot():
@@ -1732,6 +1751,7 @@ async def handle_identify_all_start(request: web.Request) -> web.Response:
             label: bool(cached[label] and cached[label].get("song"))
             for label in IDENT_ENGINES
         }
+        job["remaining_engines"] = []
         logger.info(f"[IDENTIFY_ALL] {ts} job {job_id} served from session cache (no engine calls)")
     else:
         if fresh:
@@ -1752,6 +1772,7 @@ async def handle_identify_all_start(request: web.Request) -> web.Response:
     return await _json_response({
         "status": "ok", "job": job_id, "ts": ts, "total": total,
         "aha_enabled": aha_enabled, "from_cache": job["from_cache"],
+        "engine": missing[0] if missing else None,
     })
 
 
@@ -1774,6 +1795,8 @@ async def handle_identify_all_job(request: web.Request) -> web.Response:
         "engines": job.get("engines", {}),
         "aha_enabled": job.get("aha_enabled", True),
         "from_cache": bool(job.get("from_cache")),
+        "remaining_engines": job.get("remaining_engines", []),
+        "engine": (job.get("query_engines") or [None])[0],
     }
     if job.get("error"):
         payload["job_error"] = job["error"]

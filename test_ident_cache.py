@@ -119,7 +119,7 @@ def test_auto_pass_aha_win_records_shazam_no_match_and_skips_acr(monkeypatch):
     assert missing == ["acrcloud"]
 
 
-def test_first_click_queries_only_missing_engines(monkeypatch, tmp_path):
+def test_first_click_queries_only_next_engine(monkeypatch, tmp_path):
     monkeypatch.setattr(server, "_find_audio_file", lambda: tmp_path / "audio.mp3")
     server.record_auto_ident_result(
         "1:30", 60.0, "shazam", [], song="Song A - Artist", window=1
@@ -129,9 +129,10 @@ def test_first_click_queries_only_missing_engines(monkeypatch, tmp_path):
 
     assert payload["status"] == "ok"
     assert payload["from_cache"] is False
-    assert job["query_engines"] == ["aha", "acrcloud"]
+    # Staged pipeline: Shazam is cached, so only AHA is asked this click.
+    assert payload["engine"] == "aha"
+    assert job["query_engines"] == ["aha"]
     assert job["cached"]["shazam"]["song"] == "Song A - Artist"
-    assert job["from_cache"] is False
     assert "task" in job
 
 
@@ -212,16 +213,32 @@ def test_sweep_merges_kept_and_fresh_results(monkeypatch, tmp_path):
         "current_sec": 90.0, "gap": 60.0, "audio_path": tmp_path / "audio.mp3",
     }))
 
-    assert called == ["aha", "acrcloud"]  # cached Shazam was never re-asked
+    # Cached Shazam is kept, only the next engine (AHA) is asked, and
+    # ACRCloud stays untried so the next click advances to it.
+    assert called == ["aha"]
     assert job["done"] is True
     assert job["results"]["shazam"]["song"] == "Song A - Artist"
     assert job["results"]["aha"]["song"] == "Song B - Artist"
-    assert job["results"]["acrcloud"]["song"] is None
+    assert job["results"]["acrcloud"] is None
+    assert job["remaining_engines"] == ["acrcloud"]
     assert server._ident_cache["1:30"]["results"] == job["results"]
 
-    _, second = _start({"ts": "1:30"})
-    assert second["done"] is True and second["from_cache"] is True
-    assert "task" not in second
+    second_payload, second = _start({"ts": "1:30"})
+    assert second_payload["engine"] == "acrcloud"
+    assert second["query_engines"] == ["acrcloud"]
+    assert second["from_cache"] is False
+
+    # The poll payload tells the modal which engine can be tried next.
+    poll = asyncio.run(server.handle_identify_all_job(_FakeRequest(job=payload["job"])))
+    assert json.loads(poll.body)["remaining_engines"] == ["acrcloud"]
+
+
+def test_pipeline_starts_with_shazam_when_nothing_is_cached(monkeypatch, tmp_path):
+    monkeypatch.setattr(server, "_find_audio_file", lambda: tmp_path / "audio.mp3")
+
+    payload, job = _start({"ts": "1:30"})
+    assert payload["engine"] == "shazam"
+    assert job["query_engines"] == ["shazam"]
 
 
 def _status_payload():
