@@ -144,7 +144,7 @@ _file_cache = JsonFileCache()
 # (never queried yet) or a compact payload shaped like _summarize_identify_source's
 # output. Deliberately in-memory only: it lives exactly as long as the Python
 # session and is never written to disk.
-IDENT_ENGINES = ("shazam", "aha", "acrcloud")
+IDENT_ENGINES = ("shazam", "songfinder", "aha", "acrcloud")
 _ident_cache: Dict[str, Dict[str, Any]] = {}
 
 
@@ -1285,6 +1285,10 @@ def note_ident_limit(engine: str, blocked: str, ts: str = None) -> None:
     badges instead.
     """
     messages = {
+        ("songfinder", "rate_limited"): (
+            "⚠️ SongFinder rate-limited (HTTP 429) during auto identification — falling back to AHA Music",
+            "#ef6c00",
+        ),
         ("aha", "rate_limited"): (
             "⚠️ AHA Music rate-limited (HTTP 429) during auto identification — falling back to ACRCloud",
             "#e65100",
@@ -1425,11 +1429,14 @@ async def _run_identify_all_job(job_id: str, ts: str, prep: Dict[str, Any]) -> N
         from identifier import (
             _extract_audio_segment,
             _recognize_shazam_snippet,
+            _recognize_songfinder_snippet,
             _recognize_aha_snippet,
             _recognize_acrcloud_snippet,
         )
         import aha_api
         from aha_api import AhaRateLimitedError
+        import songfinder_api
+        from songfinder_api import SongFinderRateLimitedError
         import acrcloud
         from acrcloud import AcrQuotaExceededError
         from config import AHA_CONFIG
@@ -1458,6 +1465,8 @@ async def _run_identify_all_job(job_id: str, ts: str, prep: Dict[str, Any]) -> N
         aha_enabled = AHA_CONFIG.get('enabled', True)
         if not aha_enabled:
             logger.debug(f"[IDENTIFY_ALL] {ts} AHA disabled via config, skipping")
+        # SongFinder in-process stop-flag (per-IP cooldown after a 429).
+        songfinder_rate_limited = songfinder_api.rate_limited()
         # AHA in-process stop-flag: true once a full 429 ladder was confirmed
         # anywhere in this process (auto pass or an earlier sweep). A fresh
         # scan clears it in handle_identify_all_start.
@@ -1469,16 +1478,19 @@ async def _run_identify_all_job(job_id: str, ts: str, prep: Dict[str, Any]) -> N
         acr_quota_exhausted = acrcloud.quota_exhausted()
 
         shazam_raw: list = []
+        sf_raw: list = []
         aha_raw: list = []
         acr_raw: list = []
-        found = {"shazam": None, "aha": None, "acrcloud": None}
-        found_window = {"shazam": None, "aha": None, "acrcloud": None}
+        found = {engine: None for engine in IDENT_ENGINES}
+        found_window = {engine: None for engine in IDENT_ENGINES}
 
         def _satisfied(label: str) -> bool:
             """An engine is done when it matched, was skipped, or is blocked."""
             if found[label]:
                 return True
             if label not in query_engines:  # served from cache
+                return True
+            if label == "songfinder" and songfinder_rate_limited:
                 return True
             if label == "aha" and (not aha_enabled or aha_rate_limited):
                 return True
@@ -1511,6 +1523,10 @@ async def _run_identify_all_job(job_id: str, ts: str, prep: Dict[str, Any]) -> N
                         return {"status": "matched", "window": cached.get("window")}
                     return {"status": "no-match"}
                 return {"status": "waiting"}
+            def _sf_slot():
+                if songfinder_rate_limited:
+                    return {"status": "rate_limited"}
+                return _carried("songfinder")
             def _aha_slot():
                 if not aha_enabled:
                     return {"status": "disabled"}
@@ -1523,6 +1539,7 @@ async def _run_identify_all_job(job_id: str, ts: str, prep: Dict[str, Any]) -> N
                 return _carried("acrcloud")
             job["engines"] = {
                 "shazam": _carried("shazam"),
+                "songfinder": _sf_slot(),
                 "aha": _aha_slot(),
                 "acrcloud": _acr_slot(),
             }
@@ -1540,6 +1557,12 @@ async def _run_identify_all_job(job_id: str, ts: str, prep: Dict[str, Any]) -> N
                     fut = asyncio.ensure_future(_recognize_shazam_snippet(shazam, shazam_en, temp_name, collect_raw=shazam_raw))
                     tasks[fut] = "shazam"
                     job["engines"]["shazam"] = {"status": "running"}
+                if "songfinder" in query_engines and not found["songfinder"] and not songfinder_rate_limited:
+                    fut = asyncio.ensure_future(_recognize_songfinder_snippet(
+                        shazam_en, temp_name, collect_raw=sf_raw, stop_event=stop_event
+                    ))
+                    tasks[fut] = "songfinder"
+                    job["engines"]["songfinder"] = {"status": "running"}
                 if "aha" in query_engines and aha_enabled and not found["aha"] and not aha_rate_limited:
                     fut = asyncio.ensure_future(_recognize_aha_snippet(
                         shazam_en, temp_name, collect_raw=aha_raw, stop_event=stop_event
@@ -1563,6 +1586,14 @@ async def _run_identify_all_job(job_id: str, ts: str, prep: Dict[str, Any]) -> N
                         label = tasks[fut]
                         try:
                             outcome = fut.result()
+                        except SongFinderRateLimitedError as e:
+                            songfinder_api.mark_rate_limited()
+                            songfinder_rate_limited = True
+                            job["engines"][label] = {"status": "rate_limited"}
+                            logger.warning(
+                                f"[IDENTIFY_ALL] {ts} SongFinder rate-limited (x{e.attempts}) — skipping remaining windows this sweep"
+                            )
+                            continue
                         except AhaRateLimitedError as e:
                             # Server is 429-ing everything now. Record the
                             # process-wide cooldown and stop firing AHA for
@@ -1611,6 +1642,7 @@ async def _run_identify_all_job(job_id: str, ts: str, prep: Dict[str, Any]) -> N
 
         fresh = {
             "shazam": _summarize_identify_source(shazam_raw, found["shazam"], found_window["shazam"]),
+            "songfinder": _summarize_identify_source(sf_raw, found["songfinder"], found_window["songfinder"], blocked="rate_limited" if songfinder_rate_limited else None),
             "aha": _summarize_identify_source(aha_raw, found["aha"], found_window["aha"], disabled=not aha_enabled, blocked="rate_limited" if aha_rate_limited else None),
             "acrcloud": _summarize_identify_source(acr_raw, found["acrcloud"], found_window["acrcloud"], blocked="quota_exceeded" if acr_quota_exhausted else None),
         }
@@ -1626,7 +1658,8 @@ async def _run_identify_all_job(job_id: str, ts: str, prep: Dict[str, Any]) -> N
         _ident_cache_entry(ts, gap)["results"] = dict(merged)
         _, job["remaining_engines"] = cached_ident_results(ts, gap)
         logger.info(
-            f"[IDENTIFY_ALL] {ts} done: shazam={found['shazam']!r} aha={found['aha']!r} acrcloud={found['acrcloud']!r}"
+            f"[IDENTIFY_ALL] {ts} done: shazam={found['shazam']!r} songfinder={found['songfinder']!r} aha={found['aha']!r} acrcloud={found['acrcloud']!r}"
+            + (f" (songfinder rate-limited)" if songfinder_rate_limited else "")
             + (f" (aha rate-limited)" if aha_rate_limited else "")
             + (f" (acr quota-exceeded)" if acr_quota_exhausted else "")
         )
@@ -1655,10 +1688,11 @@ async def _run_identify_all_job(job_id: str, ts: str, prep: Dict[str, Any]) -> N
 async def handle_identify_all_start(request: web.Request) -> web.Response:
     """Handle /identify_all_start - advance a row one engine along the pipeline.
 
-    Default: query only the FIRST engine in shazam -> aha -> acrcloud that has
-    no cached answer this session. Each finished job writes its answer to the
-    cache, so clicking again naturally advances to the next engine. When all
-    three are answered the job is returned done with from_cache=true.
+    Default: query only the FIRST engine in
+    shazam -> songfinder -> aha -> acrcloud that has no cached answer this
+    session. Each finished job writes its answer to the cache, so clicking
+    again naturally advances to the next engine. When all engines are
+    answered the job is returned done with from_cache=true.
 
     Query params:
         ts: Timestamp of the row to identify (e.g. "1:30")
@@ -1686,9 +1720,11 @@ async def handle_identify_all_start(request: web.Request) -> web.Response:
         aha_enabled = True
     try:
         import aha_api
+        import songfinder_api
         import acrcloud
     except Exception:
         aha_api = None
+        songfinder_api = None
         acrcloud = None
 
     fresh = str(request.query.get('fresh', '')).lower() in ('1', 'true', 'yes')
@@ -1699,6 +1735,9 @@ async def handle_identify_all_start(request: web.Request) -> web.Response:
     if not aha_enabled and "aha" in missing:
         missing.remove("aha")
         cached["aha"] = _compact_ident_summary(_summarize_identify_source([], disabled=True))
+    if not fresh and "songfinder" in missing and songfinder_api is not None and songfinder_api.rate_limited():
+        missing.remove("songfinder")
+        cached["songfinder"] = _compact_ident_summary(_summarize_identify_source([], blocked="cooldown"))
     if not fresh and "aha" in missing and aha_api is not None and aha_api.rate_limited():
         # A fresh scan re-tests AHA below, so only pre-skip for normal clicks.
         missing.remove("aha")
@@ -1726,9 +1765,9 @@ async def handle_identify_all_start(request: web.Request) -> web.Response:
     job: Dict[str, Any] = {
         "ts": ts, "done": False, "window": 0, "total": total,
         "windows_done": 0, "stage": "starting", "scan_sec": None,
-        "engines": {"shazam": {"status": "waiting"}, "aha": {"status": "waiting"}, "acrcloud": {"status": "waiting"}},
+        "engines": {engine: {"status": "waiting"} for engine in IDENT_ENGINES},
         "aha_enabled": aha_enabled,
-        "found": {"shazam": False, "aha": False, "acrcloud": False},
+        "found": {engine: False for engine in IDENT_ENGINES},
         "results": None, "error": None, "cancelled": False,
         "cached": cached, "query_engines": missing, "from_cache": False,
         "started_at": time.time(),
@@ -1755,10 +1794,12 @@ async def handle_identify_all_start(request: web.Request) -> web.Response:
         logger.info(f"[IDENTIFY_ALL] {ts} job {job_id} served from session cache (no engine calls)")
     else:
         if fresh:
-            # Explicit rescan overrides the process-wide AHA cooldown.
+            # Explicit rescan overrides process-wide engine cooldowns.
             # Done after winning the slot so a "busy" request can't clear it.
             import aha_api
+            import songfinder_api
             aha_api.clear_rate_limit()
+            songfinder_api.clear_rate_limit()
         try:
             task = asyncio.create_task(_run_identify_all_job(job_id, ts, prep))
         except Exception:

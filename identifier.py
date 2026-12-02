@@ -1,6 +1,6 @@
 """
 Song identification logic for JRPD marker system.
-Handles Shazam and ACRCloud identification.
+Pipeline: Shazam -> SongFinder -> AHA Music -> ACRCloud.
 """
 import asyncio
 import subprocess
@@ -11,7 +11,8 @@ from typing import Optional
 
 import acrcloud
 import aha_api
-from config import ACR_CONFIG, AHA_CONFIG
+import songfinder_api
+from config import ACR_CONFIG, AHA_CONFIG, SONGFINDER_CONFIG
 from song_resolver import resolve_song_name
 import shared_utils
 
@@ -178,6 +179,49 @@ async def _recognize_shazam_snippet(
 
         logger.error(f" [Shazam] Error: {e}")
         return None
+
+
+async def _recognize_songfinder_snippet(
+    shazam_en,
+    snippet_path: Path,
+    collect_raw: Optional[list] = None,
+    stop_event=None,
+) -> Optional[str]:
+    """Recognize an already-extracted snippet with SongFinder (after Shazam)."""
+    try:
+        result = await songfinder_api.recognize(str(snippet_path), stop_event=stop_event)
+        if result:
+            if collect_raw is not None:
+                try:
+                    collect_raw.append(result)
+                except Exception:
+                    pass
+            logger.info(
+                " [RAW SONGFINDER] %s - %s (best guess)",
+                result['title'], result['artist'],
+            )
+            title_clean = shared_utils.clean_title(result['title'])
+            match = await resolve_song_name(
+                title_clean, result['artist'], None, shazam_en,
+                en_hint=result.get('en_title'),
+            )
+            if match is None:
+                logger.info(" [DISCARDED - SONGFINDER] '%s' marked as discard", title_clean)
+                return None
+            logger.info(" [MATCH - SONGFINDER] %s", match)
+            return match
+        logger.debug(" [SONGFINDER] No result from recognition")
+        return None
+    except songfinder_api.SongFinderCancelledError:
+        logger.debug(" [SONGFINDER] Recognition cancelled by caller")
+        return None
+    except songfinder_api.SongFinderRateLimitedError:
+        raise
+    except KeyError as e:
+        logger.debug(" [SONGFINDER] Missing key in response: %s", e)
+    except Exception as e:
+        logger.warning(f" [SONGFINDER] Error: {e}")
+    return None
 
 
 async def _recognize_aha_snippet(
@@ -429,6 +473,27 @@ async def _identify_with_aha(
     return await _recognize_aha_snippet(shazam_en, temp_name, collect_raw=collect_raw)
 
 
+async def _identify_with_songfinder(
+    shazam_en,
+    temp_name: Path,
+    current_sec: float,
+    offset: float,
+    audio_path: Path,
+    sliding_windows: list,
+    i: int,
+    collect_raw: Optional[list] = None,
+    stop_event=None,
+) -> Optional[str]:
+    """Attempt identification with SongFinder (pipeline step after Shazam)."""
+    if not await _extract_audio_segment(
+        audio_path, current_sec, offset, sliding_windows[i][1], temp_name
+    ):
+        return None
+    return await _recognize_songfinder_snippet(
+        shazam_en, temp_name, collect_raw=collect_raw, stop_event=stop_event
+    )
+
+
 async def identify_song(
     shazam,
     shazam_en,
@@ -441,8 +506,8 @@ async def identify_song(
     on_engine_result=None,
 ) -> str:
     """
-    Identify a song from an audio segment using Shazam (primary),
-    AHA Music (fallback) and ACRCloud (second fallback).
+    Identify a song from an audio segment. Pipeline order:
+    Shazam -> SongFinder -> AHA Music -> ACRCloud, stopping at first match.
 
     Args:
         shazam: Shazam client instance
@@ -512,17 +577,58 @@ async def identify_song(
     # "no match" (including any raw hints) so re-identify won't re-ask it.
     _report("shazam", shazam_raw)
 
-    # Phase 2: AHA Music Fallback (public ACRCloud-DB proxy, no credentials)
+    # Phase 2: SongFinder (free metasearch), directly after Shazam
+    sf_raw: list = []
+    sf_blocked = None
+    if songfinder_api.rate_limited():
+        logger.warning("[IDENTIFY] Phase 2 (SongFinder) skipped — rate-limited earlier this process")
+        _report("songfinder", sf_raw, blocked="cooldown")
+    elif SONGFINDER_CONFIG.get('enabled', True):
+        logger.info("[IDENTIFY] Phase 2: SongFinder")
+        for i, (offset, d) in enumerate(sliding_windows):
+            logger.info(" [SONGFINDER] Window %d/%d: extract @ %.1fs (offset +%.1fs, dur %.1fs)", i+1, len(sliding_windows), current_sec + offset, offset, d)
+            temp_name = snippets_dir / f"seg_{int(time.time())}_songfinder.wav"
+            try:
+                try:
+                    result = await _identify_with_songfinder(
+                        shazam_en, temp_name, current_sec, offset, audio_path,
+                        sliding_windows, i, collect_raw=sf_raw,
+                    )
+                except songfinder_api.SongFinderRateLimitedError as e:
+                    songfinder_api.mark_rate_limited()
+                    sf_blocked = "rate_limited"
+                    logger.warning(
+                        "[IDENTIFY] SongFinder rate-limited (x%d) — skipping remaining %d window(s) this pass, falling to AHA",
+                        e.attempts, len(sliding_windows) - i - 1,
+                    )
+                    break
+                if result:
+                    logger.info(" [SONGFINDER] SUCCESS on window %d: %s", i+1, result)
+                    _report("songfinder", sf_raw, song=result, window=i + 1)
+                    return result
+                logger.debug(" [SONGFINDER] No match on window %d", i+1)
+            finally:
+                if temp_name.exists():
+                    try:
+                        temp_name.unlink()
+                    except OSError as e:
+                        logger.warning("Could not remove temp file %s: %s", temp_name, e)
+        _report("songfinder", sf_raw, blocked=sf_blocked)
+    else:
+        logger.debug("[IDENTIFY] Phase 2 (SongFinder) disabled via config, skipping")
+        _report("songfinder", [], disabled=True)
+
+    # Phase 3: AHA Music Fallback (public ACRCloud-DB proxy, no credentials)
     aha_raw: list = []
     aha_blocked = None
     if aha_api.rate_limited():
         # A full 429 ladder was already confirmed this process. Skip the
         # whole phase without a single HTTP request; report "cooldown" so
         # the cache slot is filled (no re-ask) without a duplicate toast.
-        logger.warning("[IDENTIFY] Phase 2 (AHA) skipped — rate-limited earlier this process")
+        logger.warning("[IDENTIFY] Phase 3 (AHA) skipped — rate-limited earlier this process")
         _report("aha", aha_raw, blocked="cooldown")
     elif AHA_CONFIG.get('enabled', True):
-        logger.info("[IDENTIFY] Phase 2: AHA Music Fallback")
+        logger.info("[IDENTIFY] Phase 3: AHA Music Fallback")
 
         for i, (offset, d) in enumerate(sliding_windows):
             logger.info(" [AHA] Window %d/%d: extract @ %.1fs (offset +%.1fs, dur %.1fs)", i+1, len(sliding_windows), current_sec + offset, offset, d)
@@ -560,11 +666,11 @@ async def identify_song(
                         logger.warning("Could not remove temp file %s: %s", temp_name, e)
         _report("aha", aha_raw, blocked=aha_blocked)
     else:
-        logger.debug("[IDENTIFY] Phase 2 (AHA) disabled via config, skipping")
+        logger.debug("[IDENTIFY] Phase 3 (AHA) disabled via config, skipping")
         _report("aha", [], disabled=True)
 
-    # Phase 3: ACRCloud Fallback
-    logger.info("[IDENTIFY] Phase 3: ACRCloud Fallback")
+    # Phase 4: ACRCloud Fallback
+    logger.info("[IDENTIFY] Phase 4: ACRCloud Fallback")
 
     acr_raw: list = []
     acr_blocked = None

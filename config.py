@@ -39,6 +39,18 @@ def _env_float(name, default):
         return default
 
 
+# --- SongFinder Configuration ---
+# Free metasearch engine (songfinder.dev), inserted right after Shazam.
+SONGFINDER_CONFIG = {
+    'enabled': os.getenv('SONGFINDER_ENABLED', '1').strip().lower()
+    not in ('0', 'false', 'no', 'off', ''),
+    'timeout': _env_float('SONGFINDER_TIMEOUT', 45.0),
+    'attempts': _env_int('SONGFINDER_ATTEMPTS', 5),
+    'clip_seconds': _env_int('SONGFINDER_CLIP_SECONDS', 60),
+    # Per-IP limit is roughly one call per 1-5s; use the conservative end.
+    'min_interval': _env_float('SONGFINDER_MIN_INTERVAL', 5.0),
+}
+
 AHA_CONFIG = {
     'url': os.getenv('AHA_URL', 'https://aha-music.com/identify'),
     'timeout': _env_int('AHA_TIMEOUT', 30),

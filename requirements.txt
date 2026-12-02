@@ -4,3 +4,4 @@ aiohttp
 shazamio
 yt-dlp
 pytest
+songfinderdev==0.1.0
