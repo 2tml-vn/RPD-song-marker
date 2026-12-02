@@ -30,10 +30,12 @@ def reset_cache():
     server._ident_cache.clear()
     server._identify_jobs.clear()
     server.state.row_gaps.clear()
+    server.state.ident_alerts.clear()
     yield
     server._ident_cache.clear()
     server._identify_jobs.clear()
     server.state.row_gaps.clear()
+    server.state.ident_alerts.clear()
 
 
 def _start(query):
@@ -212,3 +214,43 @@ def test_sweep_merges_kept_and_fresh_results(monkeypatch, tmp_path):
     _, second = _start({"ts": "1:30"})
     assert second["done"] is True and second["from_cache"] is True
     assert "task" not in second
+
+
+def _status_payload():
+    """Call /status with a fake request and return its JSON payload."""
+    resp = asyncio.run(server.handle_status(_FakeRequest()))
+    return json.loads(resp.body)
+
+
+def test_auto_aha_rate_limit_raises_a_toast_alert():
+    server.record_auto_ident_result("1:30", 60.0, "aha", [], blocked="rate_limited")
+    server.record_auto_ident_result("2:00", 60.0, "aha", [], blocked="rate_limited")
+
+    # No dedupe: every blocked auto-pass report queues its own alert.
+    assert len(server.state.ident_alerts) == 2
+    first = server.state.ident_alerts[0]
+    assert first["engine"] == "aha" and first["blocked"] == "rate_limited"
+    assert first["ts"] == "1:30" and "429" in first["msg"]
+    assert first["color"] == "#e65100"
+
+
+def test_auto_acrcloud_quota_raises_a_toast_alert():
+    server.record_auto_ident_result("1:30", 60.0, "acrcloud", [], blocked="quota_exceeded")
+
+    assert len(server.state.ident_alerts) == 1
+    alert = server.state.ident_alerts[0]
+    assert alert["engine"] == "acrcloud" and alert["blocked"] == "quota_exceeded"
+    assert "3003" in alert["msg"]
+    assert alert["color"] == "#c62828"
+
+
+def test_status_returns_and_drains_alerts():
+    server.record_auto_ident_result("1:30", 60.0, "aha", [], blocked="rate_limited")
+
+    first = _status_payload()
+    assert len(first["ident_alerts"]) == 1
+    assert first["ident_alerts"][0]["engine"] == "aha"
+
+    # Drained on send: the same warning is never toasted twice.
+    assert _status_payload()["ident_alerts"] == []
+    assert server.state.ident_alerts == []

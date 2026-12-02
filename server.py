@@ -174,6 +174,10 @@ class ServerState:
         # Video length in seconds, used by the derived bilibili_results.txt
         # to keep the last mark >=10s before the end of the video.
         self.video_duration: float = 0.0
+        # One-shot rate-limit warnings raised by the auto pass, drained by
+        # /status (polled every second by the userscript). Written from the
+        # main asyncio loop, read from the aiohttp server thread.
+        self.ident_alerts: List[Dict[str, Any]] = []
 
     def reset(self):
         """Reset state for a new session."""
@@ -186,10 +190,15 @@ class ServerState:
         self.row_gaps = {}
         self.video_duration = 0.0
         self.review_done_kind = None
+        self.ident_alerts = []
 
 
 # Global state instance
 state = ServerState()
+
+# Guards state.ident_alerts: auto-pass writes happen on the main asyncio loop
+# while /status drains the queue on the server thread.
+_ALERTS_LOCK = threading.Lock()
 
 # Serializes progress.json / results.txt writes that can originate from both
 # the aiohttp server thread (review-panel edits) and the main asyncio loop
@@ -309,10 +318,16 @@ async def handle_status(request: web.Request) -> web.Response:
                 else:
                     status_msg = "All identified! Finishing..."
 
+        # One-shot rate-limit warnings from the auto pass: copy + drain so
+        # every queued event is toasted exactly once by the userscript.
+        with _ALERTS_LOCK:
+            alerts = list(state.ident_alerts)
+            state.ident_alerts.clear()
         response = {
             "status_msg": status_msg,
             "is_review_mode": state.is_session_done,
             "is_bilibili": is_bilibili_video_id(runtime.VIDEO_ID),
+            "ident_alerts": alerts,
         }
         return await _json_response(response)
     except Exception as e:
@@ -1428,12 +1443,43 @@ def cache_ident_result(ts: str, gap: float, engine: str, summary: Dict[str, Any]
         logger.warning(f"[IDENT_CACHE] Could not cache {engine} for '{ts}': {e}")
 
 
+def note_ident_limit(engine: str, blocked: str, ts: str = None) -> None:
+    """Queue a browser toast when an auto-pass engine reports a rate limit.
+
+    Enqueued on every report (no dedupe) — /status drains the queue, so each
+    event yields exactly one toast. Only the auto pass feeds this path;
+    /identify_all uses cache_ident_result() directly and keeps its modal
+    badges instead.
+    """
+    messages = {
+        ("aha", "rate_limited"): (
+            "⚠️ AHA Music rate-limited (HTTP 429) during auto identification — falling back to ACRCloud",
+            "#e65100",
+        ),
+        ("acrcloud", "quota_exceeded"): (
+            "⚠️ ACRCloud quota exceeded (code 3003) during auto identification — no more ACR calls this session",
+            "#c62828",
+        ),
+    }
+    entry = messages.get((engine, blocked))
+    if not entry:
+        return
+    msg, color = entry
+    with _ALERTS_LOCK:
+        state.ident_alerts.append({
+            "msg": msg, "color": color, "engine": engine,
+            "blocked": blocked, "ts": ts,
+        })
+
+
 def record_auto_ident_result(
     ts: str, gap: float, engine: str, raw_hits: list,
     song=None, window=None, disabled: bool = False, blocked=None,
 ) -> None:
     """Callback from identifier.identify_song(): record each phase that ran."""
     try:
+        if blocked:
+            note_ident_limit(engine, blocked, ts)
         summary = _summarize_identify_source(
             raw_hits or [], song=song, window=window,
             disabled=disabled, blocked=blocked,

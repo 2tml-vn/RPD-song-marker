@@ -335,6 +335,13 @@
                         loopVideo.currentTime = currentGapStart;
                     }
 
+                    // One-shot rate-limit warnings raised by the auto pass
+                    // (AHA HTTP 429 / ACRCloud code 3003). Server drains these
+                    // on send, so each event toasts exactly once.
+                    (data.ident_alerts || []).forEach(alert => {
+                        try { showToast(alert.msg, alert.color); } catch (e) {}
+                    });
+
                     // Review mode does not run the marking-mode status flow
                     if (isReviewMode) return;
 
