@@ -17,6 +17,9 @@
     "remap": "+♂"
   },
   "1, 2, Fanclub": {},
+  "1.2.3!": {
+    "artist_orig": "Liella!"
+  },
   "1.Five": {
     "artist_orig": "Gene Tolyshev"
   },
@@ -732,7 +735,8 @@
     "artist_orig": "5yncri5e!"
   },
   "Dancing stars on me!": {
-    "artist_orig": "μ's"
+    "artist_orig": "μ's",
+    "intl": ""
   },
   "Dancing Stars On Me!": {
     "artist_orig": "μ's"
@@ -953,6 +957,10 @@
   },
   "Error404♡": {
     "artist_orig": "CUTIE STREET"
+  },
+  "Eternal Light": {
+    "artist_orig": "DiverDiva",
+    "intl": "TV动画《Love Live! 虹咲学园校园偶像同好会 第二季》第4集插曲"
   },
   "Eternalize Love!!": {
     "artist_orig": "虹ヶ咲学園スクールアイドル同好会"
@@ -2567,6 +2575,10 @@
   "Queencard": {
     "artist_orig": "i-dle"
   },
+  "Queendom": {
+    "artist_orig": "鐘 嵐珠",
+    "intl": ""
+  },
   "Rabbit": {
     "artist_orig": "dezzy(一億円P)"
   },
@@ -2815,6 +2827,9 @@
   "Siren": {
     "artist_orig": "RIIZE",
     "see_artist": true
+  },
+  "SKY JOURNEY": {
+    "artist_orig": "Aqours"
   },
   "SNAKE EYES": {
     "artist_orig": "Hakos Baelz"
@@ -3371,6 +3386,9 @@
   },
   "Wonderful Rush - KOTORI Mix": {
     "remap": "Wonderful Rush"
+  },
+  "WONDERFUL STORIES": {
+    "artist_orig": "Aqours"
   },
   "Woodlands": {
     "artist_orig": "Tom Meira Armony"
@@ -3949,7 +3967,8 @@
     "remap": ""
   },
   "にこぷり♡女子道": {
-    "intl": "Nicopuri ♡ Joshidou"
+    "intl": "Nicopuri ♡ Joshidou",
+    "artist_orig": "徳井青空"
   },
   "にっこり^^調査隊のテーマ": {
     "intl": "Theme of Niccori Survey Team",
@@ -6216,6 +6235,9 @@
     "artist_orig": "Cerise Bouquet",
     "intl": "Fushigi to Kimi to Library"
   },
+  "不思議と君とライブラリー (B. G. P. Ver.)": {
+    "remap": "不思議と君とライブラリー"
+  },
   "不眠之夜": {
     "artist_orig": "张杰 & HOYO-MiX"
   },
@@ -6691,6 +6713,10 @@
     "intl": "Yomosugara Kimi Omou",
     "artist_orig": "TOKOTOKO(西沢さんP)"
   },
+  "夜明珠": {
+    "artist_orig": "鐘 嵐珠",
+    "intl": "Ye Mingzhu"
+  },
   "夢がここからはじまるよ": {
     "artist_orig": "虹ヶ咲学園スクールアイドル同好会",
     "intl": "Yume ga Koko Kara Hajimaru yo"
@@ -6785,6 +6811,13 @@
   "好きすぎて滅!": {
     "intl": "Sukisugite METSU!",
     "artist_orig": "M!LK"
+  },
+  "好きですが好きですか?": {
+    "artist_orig": "内田彩, 久保ユリカ",
+    "intl": "Suki desu ga Suki desu ka?"
+  },
+  "好きですが好きですか? (Off Vocal)": {
+    "artist_orig": "内田彩"
   },
   "妄想感傷代償連盟": {
     "intl": "Mousou Kanshou Daishou Renmei",
@@ -7258,7 +7291,8 @@
     "intl": "Mirai Yohou Hallelujah!"
   },
   "未熟DREAMER": {
-    "artist_orig": "Aqours"
+    "artist_orig": "Aqours",
+    "intl": ""
   },
   "未熟DREAMER (Off Vocal)": {
     "remap": "未熟DREAMER"
@@ -7475,6 +7509,10 @@
     "artist_orig": "M!LK",
     "intl": "Maji Destiny"
   },
+  "真夏は誰のモノ?": {
+    "artist_orig": "小宮有紗, 降幡愛",
+    "intl": "Manatsu wa Dare no Mono?"
+  },
   "真夏は誰のモノ？": {
     "intl": "Manatsu wa Dare no Mono?",
     "artist_orig": "小宮 有紗、降幡 愛"
@@ -7483,12 +7521,15 @@
     "artist_orig": "スリーズブーケ",
     "intl": "Genyo Yako"
   },
+  "矢澤にこ - 「にこぷり(白抜きハート)女子道」(Off Vocal) ": {
+    "artist_orig": "德井青空"
+  },
   "知らないLove*教えてLove": {
     "intl": "Shiranai Love*Oshiete Love"
   },
   "硝子の花園": {
     "intl": "Garasu no Hanazono",
-    "artist_orig": "絢瀬絵里(CV.南條愛乃), 東條希(CV.楠田亜衣奈) & μ's"
+    "artist_orig": "絢瀬絵里, 東條希 & μ's"
   },
   "神っぽいな": {
     "intl": "Kamippoi na",
@@ -7612,6 +7653,10 @@
   },
   "群青": {
     "artist_orig": "YOASOBI"
+  },
+  "翠いカナリア": {
+    "artist_orig": "三船栞子",
+    "intl": "Aoi Canaria"
   },
   "聚光": {
     "artist_orig": "兰音Reine"
@@ -7812,7 +7857,8 @@
     "artist_orig": "Mrs. GREEN APPLE"
   },
   "青空Jumping Heart": {
-    "artist_orig": "Aqours"
+    "artist_orig": "Aqours",
+    "intl": ""
   },
   "青空Jumping Heart (Heavy Metal Ver.)": {
     "remap": "青空Jumping Heart"
