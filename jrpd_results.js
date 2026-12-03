@@ -1201,13 +1201,17 @@ function createResultsPanel() {
     reloadBtn.onclick = () => { reviewLastMtime = 0; lastRenderedLinesJson = ""; fetchResultsFile({ forceFullRender: true }); };
     secondaryControls.appendChild(reloadBtn);
 
+    const biliEditorSession = (typeof jrpdIsBilibiliSession !== "undefined" && jrpdIsBilibiliSession);
     const openEditorBtn = document.createElement("button");
     openEditorBtn.textContent = "📝";
-    openEditorBtn.title = "Open results.txt in Notepad++";
+    openEditorBtn.title = biliEditorSession
+        ? "Open results.txt and bilibili_results.txt in Notepad++"
+        : "Open results.txt in Notepad++";
     openEditorBtn.style.cssText = "padding: 2px 6px; background: #0f3460; color: #eee; border: 1px solid #444; border-radius: 3px; cursor: pointer; font-size: 13px;";
     openEditorBtn.onclick = () => {
         reviewFetch(getReviewServerUrl() + "/open_editor")
-            .then(() => showToast("Opened results.txt in editor", "#1565c0"))
+            .then(() => showToast(biliEditorSession
+                ? "Opened results files in editor" : "Opened results.txt in editor", "#1565c0"))
             .catch(() => showToast("Failed to open editor (server not reachable?)", "#f44336"));
     };
     secondaryControls.appendChild(openEditorBtn);

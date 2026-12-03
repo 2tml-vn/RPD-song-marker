@@ -413,25 +413,41 @@ async def handle_append_bili_meta(request: web.Request) -> web.Response:
 
 
 async def handle_open_editor(request: web.Request) -> web.Response:
-    """Handle /open_editor endpoint - opens results.txt in configured editor."""
-    if state.results_file_path:
-        try:
-            results_path = Path(state.results_file_path)
-            if results_path.exists():
-                if os.path.exists(EDITOR_PATH):
-                    subprocess.Popen([EDITOR_PATH, str(results_path)])
-                    logger.info(f"[OPEN] results.txt opened in editor: {EDITOR_PATH}")
-                else:
-                    subprocess.Popen(f'start notepad++ "{results_path}"', shell=True)
-                    logger.info("[OPEN] results.txt opened via notepad++ command")
-            else:
-                logger.warning("[OPEN] results.txt does not exist yet")
-        except OSError as e:
-            logger.warning(f"[OPEN] Could not open results in editor: {e}")
-        except Exception as e:
-            logger.warning(f"[OPEN] Unexpected error: {e}")
-    else:
+    """Open results.txt in the editor (plus the derived file on Bilibili)."""
+    if not state.results_file_path:
         logger.warning("[OPEN] No results file path available")
+        return await _status_response()
+
+    try:
+        results_path = Path(state.results_file_path)
+        paths = []
+        if results_path.exists():
+            paths.append(results_path)
+        else:
+            logger.warning("[OPEN] results.txt does not exist yet")
+        if is_bilibili_video_id(runtime.VIDEO_ID):
+            bili_path = results_path.parent / bili_results.BILI_RESULTS_NAME
+            if bili_path.exists():
+                paths.append(bili_path)
+            else:
+                logger.warning("[OPEN] bilibili_results.txt does not exist yet")
+
+        # One launch per file: plain notepad.exe ignores extra arguments,
+        # while Notepad++ would open both paths in tabs of one instance.
+        for path in paths:
+            try:
+                if os.path.exists(EDITOR_PATH):
+                    subprocess.Popen([EDITOR_PATH, str(path)])
+                    logger.info(f"[OPEN] {path.name} opened in editor: {EDITOR_PATH}")
+                else:
+                    subprocess.Popen(f'start notepad++ "{path}"', shell=True)
+                    logger.info(f"[OPEN] {path.name} opened via notepad++ command")
+            except OSError as e:
+                logger.warning(f"[OPEN] Could not open {path.name} in editor: {e}")
+            except Exception as e:
+                logger.warning(f"[OPEN] Unexpected error opening {path.name}: {e}")
+    except Exception as e:
+        logger.warning(f"[OPEN] Unexpected error: {e}")
 
     return await _status_response()
 
