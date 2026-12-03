@@ -414,6 +414,10 @@
   "Braveheart Coaster": {
     "artist_orig": "CYaRon!"
   },
+  "Break The System": {
+    "artist_orig": "上原歩夢",
+    "intl": ""
+  },
   "BRIGHTEST HEART": {
     "artist_orig": "オグリキャップ"
   },
@@ -892,6 +896,10 @@
   "Dream Land!Dream World!": {
     "artist_orig": "A・ZU・NA"
   },
+  "Dream with You": {
+    "artist_orig": "上原歩夢",
+    "intl": ""
+  },
   "DREAMY COLOR": {
     "artist_orig": "Aqours"
   },
@@ -1133,7 +1141,8 @@
     "artist_orig": "虹ヶ咲学園スクールアイドル同好会"
   },
   "Future style": {
-    "artist_orig": "新田恵海, 内田彩, 三森すずこ"
+    "artist_orig": "高坂穂乃果、南ことり、園田海未",
+    "intl": ""
   },
   "Future☆★Town": {
     "artist_orig": "PAiDA"
@@ -1153,6 +1162,9 @@
   "GAME ON!": {
     "artist_orig": "Aqours"
   },
+  "GAME ON！": {
+    "artist_orig": "Aqours"
+  },
   "Gameboy": {
     "artist_orig": "KATSEYE"
   },
@@ -1164,6 +1176,9 @@
     "intl": "",
     "artist_intl": "",
     "remap": ""
+  },
+  "GEMSTONE \"DE-A-I\"": {
+    "artist_orig": "Aqours"
   },
   "GEMSTONE \"DE‐A‐I\"": {
     "artist_orig": "Aqours"
@@ -2470,6 +2485,9 @@
   "Pedro": {
     "artist_orig": "Jaxomy, Agatino Romero & Raffaella Carrà"
   },
+  "Phantom Rocket Adventure": {
+    "artist_orig": "Guilty Kiss"
+  },
   "PHOENIX": {
     "artist_orig": "鐘 嵐珠",
     "intl": ""
@@ -2860,6 +2878,10 @@
   },
   "SODA SODA": {
     "artist_orig": "TWS"
+  },
+  "soldier game": {
+    "artist_orig": "西木野真姫, 園田海未 & 絢瀬絵里",
+    "intl": ""
   },
   "Sonate No. 6 in C Minor, Op. 35: III. Allegro moderato": {
     "artist_orig": "Joachim Fontaine",
@@ -3711,7 +3733,8 @@
     "artist_orig": "Buono!"
   },
   "これからのSomeday": {
-    "intl": "Korekara no Someday"
+    "intl": "",
+    "artist_orig": "高坂穂乃果(CV.新田恵海)、南ことり(CV.内田彩)、園田海未(CV.三森すずこ)、星空凛(CV.飯田里穂)、西木野真姫(CV.Pile)、小泉花陽(CV.久保ユリカ)、矢澤にこ(CV.徳井青空)"
   },
   "ころころガール": {
     "artist_orig": "iLiFE!",
@@ -5109,7 +5132,8 @@
     "artist_orig": "雨良"
   },
   "ダイヤモンドプリンセスの憂鬱": {
-    "intl": "Diamond Princess no Yuuutsu"
+    "intl": "Diamond Princess no Yuuutsu",
+    "artist_orig": "BiBi"
   },
   "ダダダダダ!": {
     "intl": "Dadadadada",
@@ -6640,7 +6664,7 @@
     "intl": "Kokuhaku Jikkou Iinkai"
   },
   "告白日和、です!": {
-    "artist_orig": "南ことり, 小泉花陽 & μ's",
+    "artist_orig": "南ことり & 小泉花陽",
     "intl": "Kokuhaku Biyori, desu!"
   },
   "告白日和、です！": {
@@ -6742,6 +6766,10 @@
   "夢にエール! パティシエール♪": {
     "artist_orig": "五條真由美",
     "intl": "Yume ni Eeru Patishieeru"
+  },
+  "夢への一歩": {
+    "artist_orig": "上原歩夢 (CV.大西亜玖璃)",
+    "intl": "Yume e no Ippo"
   },
   "大いなる愛の前に全ては巡り来る": {
     "artist_orig": "Eden, あんさんぶるスターズ！！",
@@ -7429,10 +7457,8 @@
     "remap": ""
   },
   "無敵級*ビリーバー": {
-    "artist_orig": "中須かすみ",
-    "intl": "Muteki-kyuu*Believer",
-    "artist_intl": "",
-    "remap": ""
+    "artist_orig": "中須かすみ (CV.相良茉優)",
+    "intl": "Muteki-kyuu*Believer"
   },
   "無理すぎ♡オタクハート": {
     "intl": "Murisugi Otakuheart",
@@ -7535,7 +7561,8 @@
     "artist_orig": "德井青空"
   },
   "知らないLove*教えてLove": {
-    "intl": "Shiranai Love*Oshiete Love"
+    "intl": "",
+    "artist_orig": "lily white"
   },
   "硝子の花園": {
     "intl": "Garasu no Hanazono",
@@ -7589,6 +7616,10 @@
   },
   "私は雨 (feat. 宵崎奏, 朝比奈まふゆ, 東雲絵名, 暁山瑞希 & 鏡音レン)": {
     "remap": "私は雨"
+  },
+  "秋のあなたの空遠く": {
+    "artist_orig": "lily white",
+    "intl": "Aki no Anata no Sora Tooku"
   },
   "秘密の扉から会いにきて": {
     "artist_orig": "田村ゆかり",
