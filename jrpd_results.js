@@ -785,15 +785,16 @@ function jrpdPauseVideoForEdit() {
 }
 
 /**
- * Restore playback after the edit modal closes.
- * @param {boolean} alwaysPlay - true for Save Changes (play even if the video
- *   was paused before editing); false for Cancel/close (restore only if it
- *   had been playing).
+ * Restore playback after the edit modal closes (Save or Cancel).
+ *
+ * Only undo our own pause: if the video was already paused when the edit
+ * button was clicked, leave it paused. Never start playback that we didn't
+ * stop.
  */
-function jrpdResumeVideoAfterEdit(alwaysPlay) {
+function jrpdResumeVideoAfterEdit() {
     if (!jrpdEditPlayback.active) return;
     jrpdEditPlayback.active = false;
-    const shouldPlay = alwaysPlay || jrpdEditPlayback.wasPlaying;
+    const shouldPlay = jrpdEditPlayback.wasPlaying;
     jrpdEditPlayback.wasPlaying = false;
     if (!shouldPlay) return;
     try {
@@ -2432,7 +2433,7 @@ async function showEditSongFormForRow(timestamp, songDisplay) {
     cancelBtn.style.cssText = "padding: 8px 16px; background: #757575; color: white; border: none; border-radius: 4px; cursor: pointer;";
     cancelBtn.onclick = () => {
         cancelled = true;
-        jrpdResumeVideoAfterEdit(false);
+        jrpdResumeVideoAfterEdit();
         overlay.remove();
     };
     buttonsDiv.appendChild(cancelBtn);
@@ -2578,7 +2579,7 @@ async function showEditSongFormForRow(timestamp, songDisplay) {
     cancelBtn2.textContent = "Cancel";
     cancelBtn2.style.cssText = "padding: 8px 16px; background: #757575; color: white; border: none; border-radius: 4px; cursor: pointer;";
     cancelBtn2.onclick = () => {
-        jrpdResumeVideoAfterEdit(false);
+        jrpdResumeVideoAfterEdit();
         overlay2.remove();
     };
     
@@ -2628,9 +2629,9 @@ async function showEditSongFormForRow(timestamp, songDisplay) {
                 } else {
                     showToast(`Updated song: ${songKey}`, "#2e7d32");
                 }
-                // Close modal, resume playback and refresh the results.
-                // Save always plays the video, even if it was paused before.
-                jrpdResumeVideoAfterEdit(true);
+                // Close modal and refresh the results. Resume only if the
+                // edit click was what paused the video in the first place.
+                jrpdResumeVideoAfterEdit();
                 overlay2.remove();
                 reviewLastMtime = 0;
                 fetchResultsFile(); // Refresh the results panel to show updated values
@@ -2642,7 +2643,7 @@ async function showEditSongFormForRow(timestamp, songDisplay) {
             console.error("JRPD: update_song_vars failed", e);
             showToast("Update failed", "#c62828");
             // The modal closes on this path — restore the pre-edit state.
-            jrpdResumeVideoAfterEdit(false);
+            jrpdResumeVideoAfterEdit();
             overlay2.remove();
         });
     };
