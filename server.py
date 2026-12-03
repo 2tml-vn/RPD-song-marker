@@ -19,6 +19,7 @@ from typing import Optional, Dict, Any, List
 from aiohttp import web
 
 import bili_results
+import musicbrainz_lookup
 from config import PORT, SONG_OVERRIDES_FILE, EDITOR_PATH, RUNS_DIR, runtime
 from audio_utils import (
     format_display_name,
@@ -605,6 +606,43 @@ async def handle_get_song_data(request: web.Request) -> web.Response:
         result = {}
 
     return await _json_response(result)
+
+
+async def handle_musicbrainz_search(request: web.Request) -> web.Response:
+    """GET /musicbrainz_search — find candidate recordings for a song title.
+
+    The library call is blocking, so it runs in a worker thread to keep the
+    aiohttp event loop (and the userscript's other endpoints) responsive.
+    """
+    query = (request.query.get('q') or '').strip()
+    artist = (request.query.get('artist') or '').strip()
+    try:
+        limit = int(request.query.get('limit') or 0)
+    except (TypeError, ValueError):
+        limit = 0
+    try:
+        result = await asyncio.to_thread(
+            musicbrainz_lookup.search, query, artist, limit or None
+        )
+        return await _json_response({"ok": True, **result})
+    except musicbrainz_lookup.MusicBrainzLookupError as e:
+        return await _json_response({"ok": False, "error": str(e)})
+    except Exception as e:
+        logger.warning(f"[MBZ] Search request failed: {e}")
+        return await _json_response({"ok": False, "error": str(e)})
+
+
+async def handle_musicbrainz_detail(request: web.Request) -> web.Response:
+    """GET /musicbrainz_detail — flatten one recording into mappable fields."""
+    mbid = (request.query.get('id') or '').strip()
+    try:
+        result = await asyncio.to_thread(musicbrainz_lookup.get_fields, mbid)
+        return await _json_response({"ok": True, **result})
+    except musicbrainz_lookup.MusicBrainzLookupError as e:
+        return await _json_response({"ok": False, "error": str(e)})
+    except Exception as e:
+        logger.warning(f"[MBZ] Detail request failed: {e}")
+        return await _json_response({"ok": False, "error": str(e)})
 
 
 # Rows written before the raw-output change had "(CV...)" stripped from the
@@ -2013,6 +2051,8 @@ def create_app() -> web.Application:
     app.router.add_get('/quit_session', handle_quit_session)
     app.router.add_get('/song_lists', handle_song_lists)
     app.router.add_get('/get_song_data', handle_get_song_data)
+    app.router.add_get('/musicbrainz_search', handle_musicbrainz_search)
+    app.router.add_get('/musicbrainz_detail', handle_musicbrainz_detail)
     app.router.add_get('/update_result', handle_update_result)
     app.router.add_get('/song_key_from_display', handle_song_key_from_display)
     app.router.add_get('/identify_all_start', handle_identify_all_start)

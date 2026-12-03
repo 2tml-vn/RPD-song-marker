@@ -715,7 +715,17 @@ async function showEditSongForm(songKey, songDisplay, songIntl, songArtistOrig, 
         emptyWrappers.forEach(w => { w.style.marginBottom = "8px"; w.style.marginTop = "8px"; details.appendChild(w); });
         form.appendChild(details);
     }
-    
+
+    // MusicBrainz metadata lookup: fills the inputs above for review; the
+    // Save Changes button below still performs the actual songs.json write.
+    const mbzBtn = document.createElement("button");
+    mbzBtn.type = "button";
+    mbzBtn.textContent = "🔍 MusicBrainz Lookup";
+    mbzBtn.title = "Search MusicBrainz and map returned values onto this song's fields";
+    mbzBtn.style.cssText = "padding: 6px 10px; background: #1565c0; color: white; border: none; border-radius: 4px; cursor: pointer; font-size: 11px; align-self: flex-start; margin-bottom: 4px;";
+    mbzBtn.onclick = () => openMusicBrainzLookup(songKey, songData, fieldInputs);
+    form.appendChild(mbzBtn);
+
     // Buttons container
     const buttonsDiv = document.createElement("div");
     buttonsDiv.style.cssText = "display: flex; gap: 10px; justify-content: flex-end;";
@@ -815,6 +825,262 @@ async function showEditSongForm(songKey, songDisplay, songIntl, songArtistOrig, 
     };
     
     modal.appendChild(form);
+    overlay.appendChild(modal);
+    (typeof jrpdOverlayParent === "function" ? jrpdOverlayParent() : document.body).appendChild(overlay);
+}
+
+/**
+ * Open the MusicBrainz lookup dialog for a song edit form.
+ *
+ * Searches MusicBrainz through the local server, lets the user pick a
+ * recording and map any returned value onto the form's text inputs. Nothing
+ * is written to songs.json here: Apply fills the parent form, and the
+ * parent's "Save Changes" button commits the values through
+ * /update_song_vars (including its rename / row-rewrite logic).
+ *
+ * Defined here but also called from jrpd_results.js's row edit modal — both
+ * scripts are loaded before any click can happen, so the global resolves.
+ *
+ * @param {string} songKey - key being edited
+ * @param {Object} songData - current songs.json entry
+ * @param {Object} fieldInputs - {intl, artist_orig, artist_intl, info, remap} inputs
+ * @returns {void}
+ */
+function openMusicBrainzLookup(songKey, songData, fieldInputs) {
+    const serverBase = getSongServerUrl();
+    const targets = [
+        {key: "intl", label: "International Name"},
+        {key: "artist_orig", label: "Original Artist"},
+        {key: "artist_intl", label: "International Artist"},
+        {key: "info", label: "Info"},
+        {key: "remap", label: "Remap to"},
+    ];
+    let mappingRows = [];
+
+    const overlay = document.createElement("div");
+    overlay.className = "jrpd-modal-overlay jrpd-mbz-overlay";
+    overlay.style.cssText = "position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.75); z-index: 10001; display: flex; align-items: center; justify-content: center;";
+
+    const modal = document.createElement("div");
+    modal.style.cssText = "background: #22223a; color: #eee; padding: 18px; border-radius: 10px; width: 640px; max-width: 92vw; max-height: 86vh; overflow-y: auto; box-shadow: 0 4px 30px rgba(0,0,0,0.9);";
+
+    const title = document.createElement("h3");
+    title.textContent = `MusicBrainz Lookup — ${songKey}`;
+    title.style.cssText = "margin: 0 0 6px; color: #82b1ff; font-size: 15px; word-break: break-word;";
+    modal.appendChild(title);
+
+    const hint = document.createElement("div");
+    hint.textContent = "Search a recording, pick one, then map returned values to the song's fields. Apply fills the edit form; press Save Changes to store them in songs.json.";
+    hint.style.cssText = "color: #aaa; font-size: 11px; margin-bottom: 12px; line-height: 1.4;";
+    modal.appendChild(hint);
+
+    const searchRow = document.createElement("div");
+    searchRow.style.cssText = "display: flex; gap: 6px; align-items: center; margin-bottom: 8px; flex-wrap: wrap;";
+    const titleInput = document.createElement("input");
+    titleInput.type = "text";
+    titleInput.value = songKey || "";
+    titleInput.placeholder = "Song title";
+    titleInput.style.cssText = "flex: 2 1 220px; min-width: 140px; padding: 6px; background: #333; color: #fff; border: 1px solid #555; border-radius: 4px; box-sizing: border-box; font-size: 12px;";
+    const artistInput = document.createElement("input");
+    artistInput.type = "text";
+    artistInput.value = (songData && (songData.artist_orig || songData.artist_intl)) || "";
+    artistInput.placeholder = "Artist (optional)";
+    artistInput.style.cssText = "flex: 1 1 150px; min-width: 120px; padding: 6px; background: #333; color: #fff; border: 1px solid #555; border-radius: 4px; box-sizing: border-box; font-size: 12px;";
+    const limitSelect = document.createElement("select");
+    [5, 10, 20].forEach(n => {
+        const opt = document.createElement("option");
+        opt.value = String(n);
+        opt.textContent = `${n} results`;
+        limitSelect.appendChild(opt);
+    });
+    limitSelect.value = "10";
+    limitSelect.style.cssText = "padding: 6px; background: #333; color: #fff; border: 1px solid #555; border-radius: 4px; font-size: 12px;";
+    const searchBtn = document.createElement("button");
+    searchBtn.type = "button";
+    searchBtn.textContent = "🔍 Search";
+    searchBtn.style.cssText = "padding: 6px 12px; background: #1565c0; color: white; border: none; border-radius: 4px; cursor: pointer; font-size: 12px;";
+    searchRow.append(titleInput, artistInput, limitSelect, searchBtn);
+    modal.appendChild(searchRow);
+
+    const statusDiv = document.createElement("div");
+    statusDiv.style.cssText = "font-size: 11px; color: #aaa; margin-bottom: 8px; min-height: 15px;";
+    modal.appendChild(statusDiv);
+
+    function setStatus(text, isError) {
+        statusDiv.textContent = text || "";
+        statusDiv.style.color = isError ? "#ff8a80" : "#aaa";
+    }
+
+    const resultsDiv = document.createElement("div");
+    resultsDiv.style.cssText = "max-height: 190px; overflow-y: auto; margin-bottom: 10px; border: 1px solid #444; border-radius: 4px; padding: 4px; background: rgba(0,0,0,0.2);";
+    modal.appendChild(resultsDiv);
+
+    const mappingDiv = document.createElement("div");
+    modal.appendChild(mappingDiv);
+
+    const buttonsDiv = document.createElement("div");
+    buttonsDiv.style.cssText = "display: flex; gap: 8px; justify-content: flex-end; margin-top: 12px;";
+    const applyBtn = document.createElement("button");
+    applyBtn.type = "button";
+    applyBtn.textContent = "Apply to form";
+    applyBtn.disabled = true;
+    applyBtn.style.cssText = "padding: 7px 14px; background: #2e7d32; color: white; border: none; border-radius: 4px; cursor: pointer; font-size: 12px; font-weight: bold;";
+    applyBtn.onclick = () => {
+        let changed = 0;
+        mappingRows.forEach(row => {
+            const val = (row.input.value || "").trim();
+            if (!val || !fieldInputs || !fieldInputs[row.key]) return;
+            if (fieldInputs[row.key].value !== val) changed++;
+            fieldInputs[row.key].value = val;
+        });
+        if (!changed) {
+            setStatus("Nothing applied — pick at least one value.", true);
+            return;
+        }
+        // The parent modal hides empty fields inside a <details>; reveal it
+        // so the newly filled inputs are actually visible.
+        const anyInput = targets.map(d => fieldInputs && fieldInputs[d.key]).find(Boolean);
+        const parentOverlay = anyInput && anyInput.closest(".jrpd-modal-overlay");
+        if (parentOverlay) {
+            parentOverlay.querySelectorAll("details").forEach(d => { d.open = true; });
+        }
+        overlay.remove();
+        showToast(`Applied ${changed} field(s) — click Save Changes to store in songs.json`, "#2e7d32");
+    };
+    const closeBtn = document.createElement("button");
+    closeBtn.type = "button";
+    closeBtn.textContent = "Close";
+    closeBtn.style.cssText = "padding: 7px 14px; background: #757575; color: white; border: none; border-radius: 4px; cursor: pointer; font-size: 12px;";
+    closeBtn.onclick = () => overlay.remove();
+    buttonsDiv.append(closeBtn, applyBtn);
+    modal.appendChild(buttonsDiv);
+
+    function createResultRow(rec) {
+        const row = document.createElement("div");
+        row.style.cssText = "padding: 6px 8px; margin-bottom: 4px; background: rgba(255,255,255,0.05); border: 1px solid #444; border-radius: 4px; cursor: pointer; font-size: 11px;";
+        const main = document.createElement("div");
+        main.textContent = `${rec.title || "(untitled)"}${rec.disambiguation ? " — " + rec.disambiguation : ""}${rec.score ? "  [" + rec.score + "]" : ""}`;
+        main.style.cssText = "font-weight: bold; color: #ddd; word-break: break-word;";
+        row.appendChild(main);
+        const sub = document.createElement("div");
+        const artists = (rec.artists || []).join(", ");
+        const releases = (rec.releases || []).slice(0, 3).join(" / ");
+        sub.textContent = [
+            artists ? "Artist: " + artists : "",
+            releases ? "Release: " + releases : "",
+            rec.release_date || "",
+        ].filter(Boolean).join(" • ");
+        sub.style.cssText = "color: #aaa; margin-top: 2px; word-break: break-word;";
+        row.appendChild(sub);
+        row.onclick = () => showMapping(rec);
+        return row;
+    }
+
+    async function showMapping(rec) {
+        mappingDiv.textContent = "";
+        mappingRows = [];
+        applyBtn.disabled = true;
+        setStatus(`Loading details for "${rec.title}"…`);
+        try {
+            const resp = await songFetch(`${serverBase}/musicbrainz_detail?id=${encodeURIComponent(rec.id)}`);
+            const data = await resp.json();
+            if (!data.ok) {
+                setStatus(data.error || "Detail lookup failed", true);
+                return;
+            }
+            const values = data.fields || [];
+            if (!values.length) {
+                setStatus("No mappable fields were returned for this recording.", true);
+                return;
+            }
+            setStatus(`Map values from "${rec.title}" to the fields below, then click Apply.`);
+
+            const table = document.createElement("div");
+            table.style.cssText = "display: flex; flex-direction: column; gap: 6px; border-top: 1px solid #444; padding-top: 10px;";
+            targets.forEach(def => {
+                const wrap = document.createElement("div");
+                wrap.style.cssText = "display: grid; grid-template-columns: 140px minmax(0,1fr) minmax(0,1fr); gap: 6px; align-items: center; font-size: 11px;";
+                const lab = document.createElement("label");
+                lab.textContent = def.label;
+                lab.style.cssText = "color: #82b1ff;";
+                const select = document.createElement("select");
+                select.style.cssText = "width: 100%; padding: 4px; background: #333; color: #fff; border: 1px solid #555; border-radius: 3px; font-size: 11px;";
+                const blank = document.createElement("option");
+                blank.value = "";
+                blank.textContent = "— leave unchanged —";
+                select.appendChild(blank);
+                values.forEach((f, idx) => {
+                    const opt = document.createElement("option");
+                    opt.value = String(idx);
+                    opt.textContent = `${f.label}: ${f.value}`;
+                    if (f.path) opt.title = f.path;
+                    select.appendChild(opt);
+                });
+                const input = document.createElement("input");
+                input.type = "text";
+                input.placeholder = "Value (editable)";
+                input.style.cssText = "width: 100%; box-sizing: border-box; padding: 4px; background: #333; color: #fff; border: 1px solid #555; border-radius: 3px; font-size: 11px;";
+                const current = fieldInputs && fieldInputs[def.key] ? fieldInputs[def.key].value : "";
+                if (current) input.title = `Current value: ${current}`;
+                select.onchange = () => {
+                    if (select.value === "") {
+                        input.value = "";
+                        return;
+                    }
+                    const picked = values[Number(select.value)];
+                    input.value = picked ? picked.value : "";
+                };
+                wrap.append(lab, select, input);
+                table.appendChild(wrap);
+                mappingRows.push({key: def.key, select, input});
+            });
+            mappingDiv.appendChild(table);
+            applyBtn.disabled = false;
+        } catch (e) {
+            console.error("JRPD: MusicBrainz detail failed", e);
+            setStatus("Detail lookup failed: " + (e && e.message ? e.message : e), true);
+        }
+    }
+
+    searchBtn.onclick = async () => {
+        const q = titleInput.value.trim();
+        if (!q) {
+            setStatus("Enter a song title to search.", true);
+            return;
+        }
+        searchBtn.disabled = true;
+        resultsDiv.textContent = "";
+        mappingDiv.textContent = "";
+        mappingRows = [];
+        applyBtn.disabled = true;
+        setStatus("Searching MusicBrainz…");
+        try {
+            const params = new URLSearchParams();
+            params.append('q', q);
+            const artist = artistInput.value.trim();
+            if (artist) params.append('artist', artist);
+            params.append('limit', limitSelect.value);
+            const resp = await songFetch(`${serverBase}/musicbrainz_search?${params.toString()}`);
+            const data = await resp.json();
+            if (!data.ok) {
+                setStatus(data.error || "Search failed", true);
+                return;
+            }
+            const results = data.results || [];
+            if (!results.length) {
+                setStatus("No recordings found. Try another title or clear the artist.", true);
+                return;
+            }
+            setStatus(`${results.length} recording(s) found — select one to choose fields.`);
+            results.forEach(rec => resultsDiv.appendChild(createResultRow(rec)));
+        } catch (e) {
+            console.error("JRPD: MusicBrainz search failed", e);
+            setStatus("Search failed: " + (e && e.message ? e.message : e), true);
+        } finally {
+            searchBtn.disabled = false;
+        }
+    };
+
     overlay.appendChild(modal);
     (typeof jrpdOverlayParent === "function" ? jrpdOverlayParent() : document.body).appendChild(overlay);
 }

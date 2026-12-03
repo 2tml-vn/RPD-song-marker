@@ -83,6 +83,20 @@ NCM_CONFIG = {
     'cache_file': BASE_DIR / "state" / "ncm_cache.json",
 }
 
+# --- MusicBrainz Configuration ---
+# Metadata lookup for the song editor (musicbrainzngs). The MusicBrainz web
+# service requires a valid User-Agent; set MUSICBRAINZ_CONTACT to an email or
+# URL so they can reach you if the client misbehaves.
+MUSICBRAINZ_CONFIG = {
+    'app_name': 'JRPD-Song-Marker',
+    'version': '1.0',
+    'contact': os.getenv('MUSICBRAINZ_CONTACT', ''),
+    'limit': _env_int('MUSICBRAINZ_LIMIT', 10),
+    'max_limit': 100,
+    'cache_ttl': _env_float('MUSICBRAINZ_CACHE_TTL', 600.0),
+    'cache_max_entries': _env_int('MUSICBRAINZ_CACHE_MAX_ENTRIES', 100),
+}
+
 # --- Logging Configuration ---
 LOG_DIR = BASE_DIR / "logs"
 LOG_FILE = LOG_DIR / "jrpd.log"

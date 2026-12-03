@@ -2497,7 +2497,17 @@ async function showEditSongFormForRow(timestamp, songDisplay) {
         emptyWrappers.forEach(w => { w.style.marginBottom = "8px"; w.style.marginTop = "8px"; details.appendChild(w); });
         form.appendChild(details);
     }
-    
+
+    // MusicBrainz metadata lookup: fills the inputs above for review; the
+    // Save Changes button below still performs the actual songs.json write.
+    const mbzBtn = document.createElement("button");
+    mbzBtn.type = "button";
+    mbzBtn.textContent = "🔍 MusicBrainz Lookup";
+    mbzBtn.title = "Search MusicBrainz and map returned values onto this song's fields";
+    mbzBtn.style.cssText = "padding: 6px 10px; background: #1565c0; color: white; border: none; border-radius: 4px; cursor: pointer; font-size: 11px; align-self: flex-start; margin-bottom: 4px;";
+    mbzBtn.onclick = () => openMusicBrainzLookup(songKey, songData, fieldInputs);
+    form.appendChild(mbzBtn);
+
     // Buttons container
     const buttonsDiv2 = document.createElement("div");
     buttonsDiv2.style.cssText = "display: flex; gap: 10px; justify-content: flex-end;";

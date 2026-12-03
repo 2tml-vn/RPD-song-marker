@@ -21,7 +21,14 @@ without it. Skip Python via winget if you prefer python.org.)
 
 ## 3. Python packages
     pip install -r requirements.txt
-(python-dotenv, curl_cffi, aiohttp, shazamio, yt-dlp, pytest)
+(python-dotenv, curl_cffi, aiohttp, shazamio, yt-dlp, pytest, musicbrainzngs)
+
+The MusicBrainz lookup in the song editor needs `musicbrainzngs`. It sends a
+User-Agent of "JRPD-Song-Marker/1.0"; optionally set MUSICBRAINZ_CONTACT in
+.env to an email/URL so MusicBrainz can contact you if the client misbehaves.
+Find it as the "🔍 MusicBrainz Lookup" button in either song edit modal —
+pick a returned value for each field, Apply to fill the form, then Save
+Changes to write songs.json.
 
 ## 4. Restore the decryption key
 The repo's key.age is the age private key, scrambled with the passphrase.
