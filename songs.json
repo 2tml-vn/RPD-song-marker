@@ -1309,6 +1309,9 @@
   "HACK": {
     "artist_orig": "Shuta Sueyoshi"
   },
+  "Halcyon Kiss (Six Senses Remix)": {
+    "artist_orig": "Halcyon Kiss"
+  },
   "Hamutarou Tottoko Uta": {
     "artist_orig": "Ham-Hams"
   },
@@ -3070,6 +3073,9 @@
   "Sunset カンフー": {
     "intl": "Sunset Kung Fu",
     "artist_orig": "TrySail"
+  },
+  "Sunstorm (Odonbat Remix)": {
+    "artist_orig": "Trance Arts"
   },
   "SUPADOPA": {
     "artist_orig": "Ayatsuno Yuni"
@@ -6486,8 +6492,7 @@
     "artist_orig": "新田恵海"
   },
   "僕らのLIVE 君とのLIFE (UMI Mix)": {
-    "intl": "Bokura no LIVE Kimi to no LIFE",
-    "artist_orig": "三森すずこ"
+    "remap": "僕らのLIVE 君とのLIFE"
   },
   "僕らのLIVE 君とのLIFE [第8話挿入歌] (TVサイズ)": {
     "remap": "僕らのLIVE 君とのLIFE"
