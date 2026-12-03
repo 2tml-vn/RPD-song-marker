@@ -221,11 +221,19 @@ def _normalize(payload: Dict[str, Any]) -> Optional[Dict[str, Any]]:
 
 
 def parse_response(stdout: str) -> Optional[Dict[str, Any]]:
-    """Parse ncmrecognize stdout into an engine result, or raise on throttle."""
+    """Parse ncmrecognize stdout into an engine result, or raise on throttle.
+
+    Only a *truly empty* response is treated as risk control. Non-empty but
+    unparseable output is usually a plain CLI message (e.g. "no result"), so
+    it is a no-match — not a reason to pause the engine for ten minutes.
+    """
+    if not stdout or not stdout.strip():
+        mark_cooldown("empty response")
+        raise NcmThrottledError("empty response")
     payload = _json_from_stdout(stdout)
     if payload is None:
-        mark_cooldown("empty or unparseable response")
-        raise NcmThrottledError("empty or unparseable response")
+        logger.debug("[NCM] Unparseable CLI output (not a throttle signal): %s", stdout[:200])
+        return None
     return _normalize(payload)
 
 
@@ -283,11 +291,17 @@ async def recognize(file_path, command=None, timeout=None, stop_event=None) -> O
     try:
         proc = await asyncio.to_thread(
             subprocess.run, [cmd, str(file_path)],
-            capture_output=True, text=True, timeout=budget,
+            capture_output=True,
+            # The CLI emits UTF-8 JSON containing Japanese titles. Letting
+            # subprocess use the Windows locale (cp932) crashes its reader
+            # thread with UnicodeDecodeError and leaves stdout empty, which
+            # would look like a risk-control "silent ban".
+            encoding='utf-8', errors='replace', timeout=budget,
         )
     except subprocess.TimeoutExpired:
-        mark_cooldown("CLI timeout")
-        raise NcmThrottledError("CLI timeout")
+        # Local fingerprinting/CLI slowness is not a NetEase penalty signal.
+        logger.warning("[NCM] CLI timed out after %.0fs — treating as no-match", budget)
+        return None
     except FileNotFoundError:
         logger.warning("[NCM] CLI not found on PATH: %s (set NCM_COMMAND to its full path)", cmd)
         return None
@@ -301,10 +315,21 @@ async def recognize(file_path, command=None, timeout=None, stop_event=None) -> O
     stdout = proc.stdout or ""
     stderr = proc.stderr or ""
     if proc.returncode != 0:
-        if not stdout.strip() or _HTTP_THROTTLE_RE.search(stderr):
+        # Only a soft-throttle HTTP status, or a completely silent failure,
+        # counts as risk control. A normal CLI error is just a no-match.
+        if _HTTP_THROTTLE_RE.search(stderr) or (not stdout.strip() and not stderr.strip()):
             mark_cooldown(f"CLI exit {proc.returncode}")
             raise NcmThrottledError(f"CLI exit {proc.returncode}")
         logger.debug("[NCM] CLI exit %d: %s", proc.returncode, stderr[:200])
+        return None
+
+    if not stdout.strip():
+        # Empty stdout plus an ordinary error message is a CLI-side problem,
+        # not a NetEase ban. Empty *and* silent is the classic silent ban.
+        if _HTTP_THROTTLE_RE.search(stderr) or not stderr.strip():
+            mark_cooldown("empty response")
+            raise NcmThrottledError("empty response")
+        logger.debug("[NCM] CLI produced no stdout: %s", stderr[:200])
         return None
 
     result = parse_response(stdout)

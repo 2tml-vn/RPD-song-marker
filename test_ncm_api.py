@@ -1,6 +1,7 @@
 """Tests for the NetEase (ncmrecognize) engine."""
 import asyncio
 import json
+import subprocess
 import threading
 import time
 from pathlib import Path
@@ -87,6 +88,40 @@ def test_empty_response_starts_cooldown():
     assert ncm_api.rate_limited() is True
 
 
+def test_unparseable_nonempty_output_is_a_plain_no_match():
+    # The CLI may print a human-readable "no result" line; that must not
+    # trigger a ten-minute NetEase cooldown.
+    assert ncm_api.parse_response("fingerprint: 15.000s audio\nno result found") is None
+    assert ncm_api.rate_limited() is False
+
+
+def test_subprocess_decodes_stdout_as_utf8(tmp_path):
+    captured = {}
+
+    class _Proc:
+        stdout = SAMPLE_STDOUT
+        stderr = ""
+        returncode = 0
+
+    def fake_run(cmd, **kwargs):
+        captured.update(kwargs)
+        return _Proc()
+
+    snippet = tmp_path / "clip.wav"
+    snippet.write_bytes(b"fake-audio")
+    original = ncm_api.subprocess.run
+    ncm_api.subprocess.run = fake_run
+    try:
+        result = asyncio.run(ncm_api.recognize(str(snippet)))
+    finally:
+        ncm_api.subprocess.run = original
+
+    assert captured["encoding"] == "utf-8"
+    assert captured["errors"] == "replace"
+    assert "text" not in captured
+    assert result["title"] == "焦燥アンドロイド"
+
+
 def test_recognize_uses_persistent_cache(monkeypatch, tmp_path):
     snippet = tmp_path / "clip.wav"
     snippet.write_bytes(b"fake-audio")
@@ -124,6 +159,34 @@ def test_recognize_fast_exits_during_cooldown(monkeypatch, tmp_path):
 
     with pytest.raises(ncm_api.NcmThrottledError):
         asyncio.run(ncm_api.recognize(str(snippet)))
+
+
+def test_cli_timeout_is_no_match_without_cooldown(monkeypatch, tmp_path):
+    snippet = tmp_path / "clip.wav"
+    snippet.write_bytes(b"fake-audio")
+
+    def timeout(*args, **kwargs):
+        raise subprocess.TimeoutExpired(args[0], kwargs.get("timeout", 60))
+
+    monkeypatch.setattr(ncm_api.subprocess, "run", timeout)
+
+    assert asyncio.run(ncm_api.recognize(str(snippet))) is None
+    assert ncm_api.rate_limited() is False
+
+
+def test_empty_stdout_with_cli_error_is_no_match_without_cooldown(monkeypatch, tmp_path):
+    snippet = tmp_path / "clip.wav"
+    snippet.write_bytes(b"fake-audio")
+
+    class _Proc:
+        stdout = ""
+        stderr = "unsupported audio format"
+        returncode = 2
+
+    monkeypatch.setattr(ncm_api.subprocess, "run", lambda *a, **k: _Proc())
+
+    assert asyncio.run(ncm_api.recognize(str(snippet))) is None
+    assert ncm_api.rate_limited() is False
 
 
 def test_stop_event_aborts_pacing(monkeypatch, tmp_path):
