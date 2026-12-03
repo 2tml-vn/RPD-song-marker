@@ -762,6 +762,53 @@ function jrpdPauseVideoForResults() {
     }
 }
 
+// Playback state around the result-row edit modal. Only one edit modal can be
+// open at a time; the guard keeps a second open from overwriting the state.
+const jrpdEditPlayback = {active: false, wasPlaying: false};
+
+function jrpdGetReviewVideo() {
+    return document.querySelector('video.html5-main-video') || document.querySelector('video');
+}
+
+/** Freeze the video while the result-row edit modal is open. */
+function jrpdPauseVideoForEdit() {
+    if (jrpdEditPlayback.active) return;
+    jrpdEditPlayback.active = true;
+    try {
+        const video = jrpdGetReviewVideo();
+        jrpdEditPlayback.wasPlaying = !!(video && !video.paused);
+        if (jrpdEditPlayback.wasPlaying) video.pause();
+    } catch (e) {
+        console.error("JRPD: pause video for edit failed", e);
+        jrpdEditPlayback.wasPlaying = false;
+    }
+}
+
+/**
+ * Restore playback after the edit modal closes.
+ * @param {boolean} alwaysPlay - true for Save Changes (play even if the video
+ *   was paused before editing); false for Cancel/close (restore only if it
+ *   had been playing).
+ */
+function jrpdResumeVideoAfterEdit(alwaysPlay) {
+    if (!jrpdEditPlayback.active) return;
+    jrpdEditPlayback.active = false;
+    const shouldPlay = alwaysPlay || jrpdEditPlayback.wasPlaying;
+    jrpdEditPlayback.wasPlaying = false;
+    if (!shouldPlay) return;
+    try {
+        const video = jrpdGetReviewVideo();
+        if (video && video.paused) {
+            const pending = video.play();
+            // Autoplay policies can reject programmatic play(); don't let that
+            // bubble into the save/cancel handler.
+            if (pending && typeof pending.catch === "function") pending.catch(() => {});
+        }
+    } catch (e) {
+        console.error("JRPD: resume video after edit failed", e);
+    }
+}
+
 /**
  * Cancel a running background identify job (click on the busy ⏳ button).
  * @param {string} ts - Timestamp of the row whose job is running
@@ -2350,7 +2397,12 @@ async function showEditSongFormForRow(timestamp, songDisplay) {
         return;
     }
 
+    // Freeze playback for the whole editing session — including the data
+    // fetch and the nested MusicBrainz lookup dialog.
+    jrpdPauseVideoForEdit();
+
     // Create overlay modal for editing (show loading state)
+    let cancelled = false;
     const overlay = document.createElement("div");
     overlay.className = "jrpd-modal-overlay";
     overlay.style.cssText = "position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.7); z-index: 10000; display: flex; align-items: center; justify-content: center;";
@@ -2379,6 +2431,8 @@ async function showEditSongFormForRow(timestamp, songDisplay) {
     cancelBtn.textContent = "Cancel";
     cancelBtn.style.cssText = "padding: 8px 16px; background: #757575; color: white; border: none; border-radius: 4px; cursor: pointer;";
     cancelBtn.onclick = () => {
+        cancelled = true;
+        jrpdResumeVideoAfterEdit(false);
         overlay.remove();
     };
     buttonsDiv.appendChild(cancelBtn);
@@ -2402,6 +2456,8 @@ async function showEditSongFormForRow(timestamp, songDisplay) {
 
     // Remove loading message
     overlay.remove();
+    // Cancel during the data fetch must not resurrect the modal.
+    if (cancelled) return;
 
     // Now build the actual form with fetched data
     const overlay2 = document.createElement("div");
@@ -2522,6 +2578,7 @@ async function showEditSongFormForRow(timestamp, songDisplay) {
     cancelBtn2.textContent = "Cancel";
     cancelBtn2.style.cssText = "padding: 8px 16px; background: #757575; color: white; border: none; border-radius: 4px; cursor: pointer;";
     cancelBtn2.onclick = () => {
+        jrpdResumeVideoAfterEdit(false);
         overlay2.remove();
     };
     
@@ -2571,7 +2628,9 @@ async function showEditSongFormForRow(timestamp, songDisplay) {
                 } else {
                     showToast(`Updated song: ${songKey}`, "#2e7d32");
                 }
-                // Close modal and refresh the results
+                // Close modal, resume playback and refresh the results.
+                // Save always plays the video, even if it was paused before.
+                jrpdResumeVideoAfterEdit(true);
                 overlay2.remove();
                 reviewLastMtime = 0;
                 fetchResultsFile(); // Refresh the results panel to show updated values
@@ -2582,6 +2641,8 @@ async function showEditSongFormForRow(timestamp, songDisplay) {
         .catch(e => {
             console.error("JRPD: update_song_vars failed", e);
             showToast("Update failed", "#c62828");
+            // The modal closes on this path — restore the pre-edit state.
+            jrpdResumeVideoAfterEdit(false);
             overlay2.remove();
         });
     };
