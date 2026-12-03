@@ -372,6 +372,9 @@
   "Blowin' in the Mind": {
     "artist_orig": "Unknown"
   },
+  "Blowin' in the Mind (채우리)": {
+    "artist_orig": "Unknown"
+  },
   "BLUE CLAPPER": {
     "artist_orig": "hololive IDOL PROJECT"
   },
@@ -585,8 +588,21 @@
   "chocolate box": {
     "artist_orig": "dezzy(一億円P)"
   },
+  "Chrisalis": {
+    "artist_orig": "Low Income Squad, Trillosta"
+  },
+  "Chu Chu☆ゲッチュー": {
+    "artist_orig": "HANANENO CHUCHU"
+  },
   "Chu! Chocolate": {
     "artist_orig": "スリーズブーケ"
+  },
+  "Chu♡Chu♡Chu": {
+    "intl": "",
+    "artist_orig": "ガネメ"
+  },
+  "Chu♡Chu♡Chu (feat. Task)": {
+    "remap": "Chu♡Chu♡Chu"
   },
   "Circle of Love": {
     "artist_orig": "宮下 愛",
@@ -686,6 +702,12 @@
   },
   "Cutie Panther": {
     "artist_orig": "BiBi"
+  },
+  "CUTIE SPHERE": {
+    "artist_orig": "CUTIE STREET"
+  },
+  "CUTIE SPHERE (Korean ver.)": {
+    "remap": "CUTIE SPHERE"
   },
   "CYBERPUNK DEAD BOY - Self Cover Ver.": {
     "intl": "CYBERPUNK DEAD BOY",
@@ -2253,6 +2275,12 @@
   "New Romantic Sailors": {
     "artist_orig": "Guilty Kiss"
   },
+  "Newly Edgy Idols": {
+    "artist_orig": "Mitchie M"
+  },
+  "Newly Edgy Idols (feat. Hatsune Miku, Kagamine Rin, Megurine Luka, Meiko)": {
+    "remap": "Newly Edgy Idols"
+  },
   "Newtro Kingdom": {
     "artist_orig": "김가해 (ASTERIA)"
   },
@@ -2536,6 +2564,9 @@
     "artist_intl": "",
     "remap": ""
   },
+  "POP IN 2 -ルビー Solo Ver.-": {
+    "remap": "POP IN 2"
+  },
   "Pop/Stars": {
     "artist_orig": "K/DA"
   },
@@ -2667,6 +2698,10 @@
   },
   "ReDreaming Angel": {
     "artist_orig": "Sān-Z & HOYO-MiX"
+  },
+  "ReDreaming Angel 复梦天使": {
+    "intl": "《绝区零》妄想天使EP-复梦天使",
+    "artist_orig": "三Z-STUDIO, HOYO-MiX"
   },
   "REGAIN AGAIN LLLLOVE": {
     "artist_orig": "いきづらい部!"
@@ -3439,7 +3474,7 @@
   },
   "Yes! 東京": {
     "artist_orig": "EBiDAN",
-    "intl": "Yes! Tokyo"
+    "intl": ""
   },
   "Yes! 東京 (feat. SUPER★DRAGON, Sakurashimeji, ONE N' ONLY, BUDDiiS, ICEx & Lienel)": {
     "remap": "Yes! 東京"
@@ -3547,6 +3582,9 @@
   "いーあるふぁんくらぶ (feat. 天馬司, 鳳えむ, 草薙寧々, 神代類 & 鏡音リン)": {
     "remap": "いーあるふぁんくらぶ"
   },
+  "いーあるふぁんくらぶ feat.GUMI、鏡音リン": {
+    "remap": "いーあるふぁんくらぶ"
+  },
   "い～やい～やい～や": {
     "intl": "I~ya I~ya I~ya",
     "artist_orig": "Neru"
@@ -3626,7 +3664,10 @@
   },
   "おねがいダーリン": {
     "intl": "Onegai Darling",
-    "artist_orig": "P丸様。"
+    "artist_orig": "ナナホシ管弦楽団"
+  },
+  "おねがいダーリン(カバー)": {
+    "remap": "おねがいダーリン"
   },
   "おもいでしりとり": {
     "intl": "Omoideshiritori",
@@ -3919,6 +3960,9 @@
   "ちゅ、多様性。": {
     "intl": "Chu,Tayousei.",
     "artist_orig": "ano"
+  },
+  "ちゅちゅゲッチュー": {
+    "remap": "Chu Chu☆ゲッチュー"
   },
   "でび&えん☆Reversible-Ring": {
     "artist_orig": "牧野由依, アロマゲドン & 渡部優衣"
@@ -5254,7 +5298,8 @@
     "artist_orig": "Omoi"
   },
   "テキトーリョク": {
-    "artist_orig": "葛葉"
+    "artist_orig": "葛葉",
+    "intl": "TEKITO-RYOKU"
   },
   "テトリス": {
     "intl": "Tetoris",
@@ -5373,6 +5418,9 @@
   "ニヒリズムプリズム": {
     "artist_orig": "原因は自分にある。",
     "intl": "Nihilism Prism"
+  },
+  "ニャニャニャチュニャ (feat. Kotoha)": {
+    "artist_orig": "HoYoFair & TAK"
   },
   "ネコカブリーナ": {
     "intl": "Neko Kaburi-Na",
@@ -5590,6 +5638,9 @@
   "ヒラリ/ヒトリ/キラリ": {
     "artist_orig": "わか, ふうり, すなお, れみ, もえ, えり, ゆな & りすこ"
   },
+  "ヒロインたるもの！": {
+    "artist_orig": "HoneyWorks, 水瀬いのり"
+  },
   "ヒロインは平均以下。": {
     "intl": "Heroine wa Heikin Ika.",
     "artist_orig": "高嶺のなでしこ"
@@ -5787,6 +5838,9 @@
     "intl": "HAVEN",
     "artist_orig": "Vivid BAD SQUAD"
   },
+  "ヘイヴン (feat. 小豆沢こはね, 白石杏, 東雲彰人, 青柳冬弥 & 鏡音レン)": {
+    "remap": "ヘイヴン"
+  },
   "ヘビーローテーション": {
     "intl": "Heavy Rotation",
     "artist_orig": "AKB48"
@@ -5817,6 +5871,9 @@
     "intl": "Poppin' Candy Fever!",
     "artist_orig": "キノシタ"
   },
+  "ポッピンキャンディ☆フィーバー! (feat. 音街ウナ & 鏡音リン)": {
+    "artist_orig": "キノシタ"
+  },
   "ポニーテールとシュシュ": {
     "artist_orig": "AKB48",
     "intl": "Ponytail to Shushu"
@@ -5844,6 +5901,9 @@
     "intl": "Machi Apprincess",
     "artist_intl": "",
     "remap": ""
+  },
+  "マチアプリンセス (feat. 雨衣 & 玉姫)": {
+    "artist_orig": "吉本おじさん"
   },
   "マトリョシカ": {
     "artist_orig": "ハチ",
@@ -5887,6 +5947,9 @@
   },
   "ミラクルペイント (feat. 天馬司, 鳳えむ, 草薙寧々, 神代類 & 初音ミク)": {
     "remap": "ミラクルペイント"
+  },
+  "ミラーミラー (feat. Hatsune Miku, Kasane Teto)": {
+    "artist_orig": "TAK, 初音ミク, 重音テト"
   },
   "ムテキDUOエナジー": {
     "artist_orig": "ひまり & みつき",
@@ -6419,6 +6482,9 @@
   "僕らのLIVE 君とのLIFE (HANAYO Mix)": {
     "remap": "僕らのLIVE 君とのLIFE"
   },
+  "僕らのLIVE 君とのLIFE (HONOKA Mix)": {
+    "artist_orig": "新田恵海"
+  },
   "僕らのLIVE 君とのLIFE (UMI Mix)": {
     "intl": "Bokura no LIVE Kimi to no LIFE",
     "artist_orig": "三森すずこ"
@@ -6577,6 +6643,9 @@
     "intl": "Kawaikute Gomen",
     "artist_orig": "HoneyWorks"
   },
+  "可愛くてごめん (feat. Honey Works, かぴ & 鏡音レン) [Cover]": {
+    "remap": "可愛くてごめん"
+  },
   "可愛くてごめん (feat. HoneyWorks & かぴ) [ぶりっ子ブリブリボンキュッボン]": {
     "remap": "可愛くてごめん"
   },
@@ -6706,6 +6775,10 @@
     "intl": "Maware! Setsugetsuka",
     "artist_intl": "",
     "remap": ""
+  },
+  "复梦天使": {
+    "artist_orig": "Sān-Z & HOYO-MiX",
+    "intl": "ReDreaming Angel"
   },
   "夏、終わらないで。": {
     "intl": "Natsu, Owaranaide.",
@@ -6840,6 +6913,9 @@
   },
   "好き!雪!本気マジック": {
     "intl": "Suki! Yuki! Honki Magic",
+    "artist_orig": "Mitchie M"
+  },
+  "好き!雪!本気マジック feat. 初音ミク": {
     "artist_orig": "Mitchie M"
   },
   "好きish": {
@@ -7103,6 +7179,9 @@
   "悪魔の踊り方": {
     "intl": "Akuma no Odorikata",
     "artist_orig": "Vivid BAD SQUAD"
+  },
+  "悪魔の踊り方 (feat. 小豆沢こはね, 白石杏, 東雲彰人, 青柳冬弥 & 鏡音リン)": {
+    "remap": "悪魔の踊り方"
   },
   "惑星ループ": {
     "intl": "Planet Loop",
@@ -7391,6 +7470,9 @@
     "artist_orig": "八王子P"
   },
   "気まぐれメルシィ (feat. 初音ミク)": {
+    "remap": "気まぐれメルシィ"
+  },
+  "気まぐれメルシィ (feat. 花里みのり, 桐谷遥, 桃井愛莉, 日野森雫 & 初音ミク)": {
     "remap": "気まぐれメルシィ"
   },
   "水彩世界": {
