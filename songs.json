@@ -158,6 +158,9 @@
   "Aqours Pirates Desire (Off Vocal)": {
     "remap": "Aqours Pirates Desire"
   },
+  "Aqours Pirates Desire (国木田花丸 Solo Ver.)": {
+    "remap": "Aqours Pirates Desire"
+  },
   "Aqours Pirates Desire (小原鞠莉 Solo Ver.)": {
     "remap": "Aqours Pirates Desire"
   },
@@ -754,6 +757,9 @@
   "Daydream Warrior": {
     "artist_orig": "Aqours"
   },
+  "Daydream Warrior (Off Vocal)": {
+    "remap": "Daydream Warrior"
+  },
   "Dazzling Game": {
     "artist_orig": "Liella! & TomaKanoTe"
   },
@@ -1139,6 +1145,9 @@
   },
   "GEMSTONE \"DE‐A‐I\"": {
     "artist_orig": "Aqours"
+  },
+  "GEMSTONE \"DE‐A‐I\" (ラブライブ！サンシャイン!! Aqours Finale LoveLive! ～永久stage～ Ver.)": {
+    "remap": "GEMSTONE \"DE‐A‐I\""
   },
   "Genuine Revelation": {
     "artist_orig": "旧fine／天祥院 英智、乱 凪砂、巴 日和、青葉 つむぎ"
@@ -1993,6 +2002,12 @@
   },
   "MIRROR": {
     "artist_orig": "Ado"
+  },
+  "mirror mirror": {
+    "artist_orig": "TAK"
+  },
+  "mirror mirror (feat. Hatsune Miku & Kasane Teto)": {
+    "remap": "mirror mirror"
   },
   "Mischievous Function": {
     "artist_orig": "Echoes of Vocaloid",
@@ -2883,6 +2898,9 @@
   "STAR☆T☆RAIN -New Arrange Ver.-": {
     "remap": "STAR☆T☆RAIN"
   },
+  "STAR☆T☆RAIN -ルビー Solo Ver.-": {
+    "remap": "STAR☆T☆RAIN"
+  },
   "Stecu Stecu": {
     "artist_orig": "Faris Adam"
   },
@@ -3303,6 +3321,10 @@
     "artist_orig": "Knights"
   },
   "Wonderful Rush": {
+    "artist_orig": "μ's"
+  },
+  "Wonderful Rush (Heavy-Rush Mix)": {
+    "intl": "Wonderful Rush - Heavy-Rush Mix",
     "artist_orig": "μ's"
   },
   "Wonderful Rush - HONOKA Mix": {
@@ -6269,6 +6291,9 @@
     "intl": "BAIBAI FIGHT!",
     "artist_orig": "CANDY TUNE"
   },
+  "倔强游戏": {
+    "artist_orig": "Liyuu"
+  },
   "偽物人間40号": {
     "artist_orig": "¿?shimon"
   },
@@ -6291,6 +6316,13 @@
   "僕らのLIVE 君とのLIFE": {
     "artist_orig": "μ's",
     "intl": ""
+  },
+  "僕らのLIVE 君とのLIFE (HANAYO Mix)": {
+    "remap": "僕らのLIVE 君とのLIFE"
+  },
+  "僕らのLIVE 君とのLIFE (UMI Mix)": {
+    "intl": "Bokura no LIVE Kimi to no LIFE",
+    "artist_orig": "三森すずこ"
   },
   "僕らのLIVE 君とのLIFE [第8話挿入歌] (TVサイズ)": {
     "remap": "僕らのLIVE 君とのLIFE"
@@ -6888,7 +6920,7 @@
     "artist_orig": "Aqours"
   },
   "恋になりたいAQUARIUM (Unplugged Rock Ver.)": {
-    "artist_orig": "Aqours"
+    "remap": "恋になりたいAQUARIUM"
   },
   "恋になりたいAQUARIUM (恋爱水族馆)": {
     "remap": "恋になりたいAQUARIUM"
@@ -7736,6 +7768,9 @@
     "artist_orig": "Aqours"
   },
   "青空Jumping Heart (Heavy Metal Ver.)": {
+    "remap": "青空Jumping Heart"
+  },
+  "青空Jumping Heart[オープニング主題歌(TVサイズ)]": {
     "remap": "青空Jumping Heart"
   },
   "青空のラプソディ": {
