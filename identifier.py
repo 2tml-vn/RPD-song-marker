@@ -1,6 +1,6 @@
 """
 Song identification logic for JRPD marker system.
-Handles Shazam and ACRCloud identification.
+Pipeline: Shazam -> NetEase (ncmrecognize) -> AHA Music -> ACRCloud.
 """
 import asyncio
 import subprocess
@@ -11,7 +11,8 @@ from typing import Optional
 
 import acrcloud
 import aha_api
-from config import ACR_CONFIG, AHA_CONFIG
+import ncm_api
+from config import ACR_CONFIG, AHA_CONFIG, NCM_CONFIG
 from song_resolver import resolve_song_name
 import shared_utils
 
@@ -178,6 +179,69 @@ async def _recognize_shazam_snippet(
 
         logger.error(f" [Shazam] Error: {e}")
         return None
+
+
+async def _recognize_ncm_snippet(
+    shazam_en,
+    snippet_path: Path,
+    collect_raw: Optional[list] = None,
+    stop_event=None,
+) -> Optional[str]:
+    """
+    Recognize an already-extracted audio snippet with NetEase Cloud Music.
+
+    Same resolve/discard contract as :func:`_recognize_aha_snippet`. Raw
+    hits are appended to ``collect_raw`` so the re-identify modal can show
+    all engines side-by-side. Risk-control signals are re-raised so the
+    calling sweep can stop asking NetEase and fall through to AHA/ACR.
+    """
+    try:
+        ncm_result = await ncm_api.recognize(str(snippet_path), stop_event=stop_event)
+
+        if ncm_result:
+            if collect_raw is not None:
+                try:
+                    collect_raw.append(ncm_result)
+                except Exception:
+                    pass
+            logger.info(
+                " [RAW NCM] %s - %s (alias: %s)",
+                ncm_result['title'], ncm_result['artist'], ncm_result.get('en_title'),
+            )
+
+            title_clean = shared_utils.clean_title(ncm_result['title'])
+            artist = ncm_result['artist']
+            en_hint = ncm_result.get('en_title')
+
+            logger.debug(
+                " [NCM] Calling resolve_song_name with title_clean='%s' artist='%s' en_hint=%s",
+                title_clean, artist, en_hint,
+            )
+            ncm_match = await resolve_song_name(
+                title_clean, artist, None, shazam_en, en_hint=en_hint,
+            )
+
+            if ncm_match is None:
+                logger.info(" [DISCARDED - NCM] '%s' marked as discard, continuing...", title_clean)
+                return None
+
+            logger.info(" [MATCH - NCM] %s", ncm_match)
+            return ncm_match
+
+        logger.debug(" [NCM] No result from recognition")
+        return None
+    except ncm_api.NcmCancelledError:
+        logger.debug(" [NCM] Recognition cancelled by caller")
+        return None
+    except ncm_api.NcmThrottledError as e:
+        # Never disguise a penalty-window signal as a silent "no match".
+        raise
+    except KeyError as e:
+        logger.debug(" [NCM] Missing key in response: %s", e)
+    except Exception as e:
+        logger.error(" [NCM] Error type: %s: %s", type(e).__name__, e)
+
+    return None
 
 
 async def _recognize_aha_snippet(
@@ -367,6 +431,28 @@ async def _identify_with_shazam(
     return await _recognize_shazam_snippet(shazam, shazam_en, temp_name, collect_raw=collect_raw)
 
 
+async def _identify_with_ncm(
+    shazam_en,
+    temp_name: Path,
+    current_sec: float,
+    offset: float,
+    audio_path: Path,
+    sliding_windows: list,
+    i: int,
+    collect_raw: Optional[list] = None,
+    stop_event=None,
+) -> Optional[str]:
+    """Attempt song identification with NetEase (after Shazam)."""
+    if not await _extract_audio_segment(
+        audio_path, current_sec, offset, sliding_windows[i][1], temp_name
+    ):
+        return None
+
+    return await _recognize_ncm_snippet(
+        shazam_en, temp_name, collect_raw=collect_raw, stop_event=stop_event
+    )
+
+
 async def _identify_with_acrcloud(
     shazam_en,
     temp_name: Path,
@@ -441,8 +527,9 @@ async def identify_song(
     on_engine_result=None,
 ) -> str:
     """
-    Identify a song from an audio segment using Shazam (primary),
-    AHA Music (fallback) and ACRCloud (second fallback).
+    Identify a song from an audio segment. Pipeline order:
+    Shazam -> NetEase (ncmrecognize) -> AHA Music -> ACRCloud,
+    stopping at the first resolved match.
 
     Args:
         shazam: Shazam client instance
@@ -512,17 +599,59 @@ async def identify_song(
     # "no match" (including any raw hints) so re-identify won't re-ask it.
     _report("shazam", shazam_raw)
 
-    # Phase 2: AHA Music Fallback (public ACRCloud-DB proxy, no credentials)
+    # Phase 2: NetEase Cloud Music (ncmrecognize CLI, local fingerprint)
+    ncm_raw: list = []
+    ncm_blocked = None
+    if ncm_api.rate_limited():
+        logger.warning("[IDENTIFY] Phase 2 (NCM) skipped — risk-control cooldown active")
+        _report("ncm", ncm_raw, blocked="cooldown")
+    elif not NCM_CONFIG.get('enabled', True):
+        logger.debug("[IDENTIFY] Phase 2 (NCM) disabled via config, skipping")
+        _report("ncm", [], disabled=True)
+    else:
+        logger.info("[IDENTIFY] Phase 2: NetEase Cloud Music")
+        for i, (offset, d) in enumerate(sliding_windows):
+            logger.info(" [NCM] Window %d/%d: extract @ %.1fs (offset +%.1fs, dur %.1fs)", i+1, len(sliding_windows), current_sec + offset, offset, d)
+
+            temp_name = snippets_dir / f"seg_{int(time.time())}_ncm.wav"
+            try:
+                try:
+                    result = await _identify_with_ncm(
+                        shazam_en, temp_name, current_sec, offset, audio_path,
+                        sliding_windows, i, collect_raw=ncm_raw,
+                    )
+                except ncm_api.NcmThrottledError as e:
+                    ncm_blocked = "cooldown"
+                    logger.warning(
+                        "[IDENTIFY] NCM throttled (%s) — skipping remaining %d window(s), falling to AHA",
+                        e.reason, len(sliding_windows) - i - 1,
+                    )
+                    break
+                if result:
+                    logger.info(" [NCM] SUCCESS on window %d: %s", i+1, result)
+                    _report("ncm", ncm_raw, song=result, window=i + 1)
+                    return result
+                else:
+                    logger.debug(" [NCM] No match on window %d", i+1)
+            finally:
+                if temp_name.exists():
+                    try:
+                        temp_name.unlink()
+                    except OSError as e:
+                        logger.warning("Could not remove temp file %s: %s", temp_name, e)
+        _report("ncm", ncm_raw, blocked=ncm_blocked)
+
+    # Phase 3: AHA Music Fallback (public ACRCloud-DB proxy, no credentials)
     aha_raw: list = []
     aha_blocked = None
     if aha_api.rate_limited():
         # A full 429 ladder was already confirmed this process. Skip the
         # whole phase without a single HTTP request; report "cooldown" so
         # the cache slot is filled (no re-ask) without a duplicate toast.
-        logger.warning("[IDENTIFY] Phase 2 (AHA) skipped — rate-limited earlier this process")
+        logger.warning("[IDENTIFY] Phase 3 (AHA) skipped — rate-limited earlier this process")
         _report("aha", aha_raw, blocked="cooldown")
     elif AHA_CONFIG.get('enabled', True):
-        logger.info("[IDENTIFY] Phase 2: AHA Music Fallback")
+        logger.info("[IDENTIFY] Phase 3: AHA Music Fallback")
 
         for i, (offset, d) in enumerate(sliding_windows):
             logger.info(" [AHA] Window %d/%d: extract @ %.1fs (offset +%.1fs, dur %.1fs)", i+1, len(sliding_windows), current_sec + offset, offset, d)
@@ -560,11 +689,11 @@ async def identify_song(
                         logger.warning("Could not remove temp file %s: %s", temp_name, e)
         _report("aha", aha_raw, blocked=aha_blocked)
     else:
-        logger.debug("[IDENTIFY] Phase 2 (AHA) disabled via config, skipping")
+        logger.debug("[IDENTIFY] Phase 3 (AHA) disabled via config, skipping")
         _report("aha", [], disabled=True)
 
-    # Phase 3: ACRCloud Fallback
-    logger.info("[IDENTIFY] Phase 3: ACRCloud Fallback")
+    # Phase 4: ACRCloud Fallback
+    logger.info("[IDENTIFY] Phase 4: ACRCloud Fallback")
 
     acr_raw: list = []
     acr_blocked = None

@@ -624,7 +624,7 @@ function refreshAcrButtons() {
 }
 
 /**
- * Re-identify a result row with all 3 engines (Shazam + AHA + ACRCloud).
+ * Re-identify a result row with all 4 engines (Shazam + NetEase + AHA + ACRCloud).
  * The job runs in the background — no blocking panel; the page (and the
  * video) stay fully usable. When the job finishes, the video is paused
  * and the results modal pops up (pollIdentifyAllJob). Uses the server's
@@ -813,11 +813,11 @@ function applyIdentifyChoice(ts, song, source, overlay) {
 }
 
 /**
- * Show a modal with the 3 engine results for a row.
+ * Show a modal with the 4 engine results for a row.
  * Each engine card shows its DB-resolved song (if any) plus the raw
  * recognition, and a "Use this" button to apply that engine's song.
  * @param {string} ts - Timestamp of the row
- * @param {Object} results - {shazam, aha, acrcloud} payloads; null = not tried yet
+ * @param {Object} results - {shazam, ncm, aha, acrcloud} payloads; null = not tried yet
  * @param {boolean} [fromCache] - Answers came from this session's cache
  * @param {string[]} [remainingEngines] - Engines still untried, in pipeline order
  */
@@ -826,6 +826,7 @@ function showIdentifyAllModal(ts, results, fromCache = false, remainingEngines =
         document.querySelectorAll(".jrpd-identall-modal-overlay").forEach(el => el.remove());
         const order = [
             ["shazam", "🎵 Shazam", "#ab47bc"],
+            ["ncm", "🎧 NetEase Cloud Music", "#e60026"],
             ["aha", "🅰️ AHA Music", "#26a69a"],
             ["acrcloud", "☁️ ACRCloud", "#42a5f5"],
         ];
@@ -866,7 +867,7 @@ function showIdentifyAllModal(ts, results, fromCache = false, remainingEngines =
                 badge.textContent = `match (w${r.window || "?"})`;
                 badge.style.cssText = "font-size: 10px; color: #fff; background: #2e7d32; border-radius: 3px; padding: 1px 6px;";
             } else if (r.blocked === "cooldown") {
-                badge.textContent = "⏸ skipped (429 earlier)";
+                badge.textContent = "⏸ skipped (cooldown)";
                 badge.style.cssText = "font-size: 10px; color: #000; background: #ffcc80; border-radius: 3px; padding: 1px 6px;";
             } else if (r.blocked === "rate_limited") {
                 badge.textContent = "⏸ rate-limited (429)";
@@ -888,7 +889,7 @@ function showIdentifyAllModal(ts, results, fromCache = false, remainingEngines =
             songLine.style.cssText = "font-weight: bold; color: #fff; margin-bottom: 2px; user-select: text;";
             songLine.textContent = r.song
                 || (notTried ? "(not tried yet)"
-                    : r.blocked === "cooldown" ? "(skipped — AHA hit a 429 earlier this session)"
+                    : r.blocked === "cooldown" ? "(skipped — engine cooling down this session)"
                     : r.blocked === "rate_limited" ? "(rate-limited — endpoint returned 429, not queried)"
                     : r.blocked === "quota_exceeded" ? "(quota exceeded — ACRCloud: requests limit exceeded)"
                     : "(no database match)");
@@ -956,7 +957,7 @@ function showIdentifyAllModal(ts, results, fromCache = false, remainingEngines =
         hint.style.cssText = "color: #888; font-size: 11px; margin-bottom: 10px;";
         hint.textContent = fromCache
             ? "All engines already tried this session — no calls were made. Use “Rescan” for fresh results. Nothing is written until you press “Use this”."
-            : "One engine per click: Shazam → AHA → ACRCloud. “Try next” runs the next untried engine in the background. Nothing is written until you press “Use this”.";
+            : "One engine per click: Shazam → NetEase → AHA → ACRCloud. “Try next” runs the next untried engine in the background. Nothing is written until you press “Use this”.";
         modal.appendChild(hint);
 
         const footBar = document.createElement("div");
@@ -1857,11 +1858,11 @@ if (typeof window !== "undefined") {
  * canonical song text) is deliberately left alone.
  */
 function jrpdEngineLabel(key) {
-    return ({ shazam: "Shazam", aha: "AHA Music", acrcloud: "ACRCloud" })[key] || key || "engine";
+    return ({ shazam: "Shazam", ncm: "NetEase Cloud Music", aha: "AHA Music", acrcloud: "ACRCloud" })[key] || key || "engine";
 }
 
 function jrpdRowSourceTitle(ts, isProcessing, isGap) {
-    if (isProcessing) return "Identifying… (Shazam → AHA → ACRCloud)";
+    if (isProcessing) return "Identifying… (Shazam → NetEase → AHA → ACRCloud)";
     if (!ts) return "";
     const engine = (typeof jrpdRowSources !== "undefined" && jrpdRowSources[ts]) || "";
     if (engine) return "Source: " + jrpdEngineLabel(engine);
@@ -1983,7 +1984,7 @@ function createResultRow(entry) {
     };
     row.appendChild(clearBtn);
 
-    // Re-identify button (all 3 engines: Shazam + AHA + ACRCloud, pick result).
+    // Re-identify button (all 4 engines: Shazam + NetEase + AHA + ACRCloud, pick result).
     // The job runs in the background, one at a time: while this row's job
     // runs, clicking the ⏳ button cancels it; other rows' buttons are
     // disabled until it ends.

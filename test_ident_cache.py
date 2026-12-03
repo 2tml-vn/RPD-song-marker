@@ -19,7 +19,9 @@ import pytest
 
 import aha_api
 import identifier
+import ncm_api
 import server
+from config import NCM_CONFIG
 
 
 class _FakeRequest:
@@ -28,7 +30,7 @@ class _FakeRequest:
 
 
 @pytest.fixture(autouse=True)
-def reset_cache():
+def reset_cache(monkeypatch):
     server._ident_cache.clear()
     server._identify_jobs.clear()
     server.state.row_gaps.clear()
@@ -36,6 +38,10 @@ def reset_cache():
     server.state.ident_busy = False
     server.state.row_sources.clear()
     aha_api.clear_rate_limit()
+    ncm_api.clear_cooldown()
+    # Existing cache-order tests predate NetEase; keep it out of their way.
+    # NetEase-specific behaviour is covered in its own tests below.
+    monkeypatch.setitem(NCM_CONFIG, 'enabled', False)
     yield
     server._ident_cache.clear()
     server._identify_jobs.clear()
@@ -44,6 +50,7 @@ def reset_cache():
     server.state.ident_busy = False
     server.state.row_sources.clear()
     aha_api.clear_rate_limit()
+    ncm_api.clear_cooldown()
 
 
 def _start(query):
@@ -73,6 +80,7 @@ def test_auto_pass_records_only_engines_it_ran(monkeypatch):
     ))
 
     assert result == "Song A - Artist"
+    # Shazam short-circuited, so no later engine (including NCM) was asked.
     assert [engine for engine, _ in events] == ["shazam"]
     assert events[0][1]["song"] == "Song A - Artist"
     # Feed those events through the server callback like the main loop does.
@@ -81,7 +89,8 @@ def test_auto_pass_records_only_engines_it_ran(monkeypatch):
     cached, missing = server.cached_ident_results("1:30", 10.0)
     assert cached["shazam"]["song"] == "Song A - Artist"
     assert cached["aha"] is None and cached["acrcloud"] is None
-    assert missing == ["aha", "acrcloud"]
+    # Shazam won, so no later phase (including NCM) was reported.
+    assert missing == ["ncm", "aha", "acrcloud"]
 
 
 def test_auto_pass_aha_win_records_shazam_no_match_and_skips_acr(monkeypatch):
@@ -108,7 +117,7 @@ def test_auto_pass_aha_win_records_shazam_no_match_and_skips_acr(monkeypatch):
     ))
 
     assert result == "Song B - Artist"
-    assert [e[0] for e in events] == ["shazam", "aha"]
+    assert [e[0] for e in events] == ["shazam", "ncm", "aha"]
     for engine, hits, kwargs in events:
         server.record_auto_ident_result("2:00", 10.0, engine, hits, **kwargs)
     cached, missing = server.cached_ident_results("2:00", 10.0)
@@ -159,6 +168,7 @@ def test_all_cached_click_is_instant_and_shows_errors(monkeypatch, tmp_path):
 
 def test_fresh_bypasses_cache(monkeypatch, tmp_path):
     monkeypatch.setattr(server, "_find_audio_file", lambda: tmp_path / "audio.mp3")
+    monkeypatch.setitem(NCM_CONFIG, 'enabled', True)
     for engine in server.IDENT_ENGINES:
         server.record_auto_ident_result("1:30", 60.0, engine, [], song="Song A")
 
@@ -472,3 +482,48 @@ def test_update_result_records_and_clears_engine_source(tmp_path):
         assert "1:30" not in server.state.row_sources
     finally:
         server.state.results_file_path = old_path
+
+
+def test_auto_ncm_cooldown_raises_one_toast_and_fills_slot():
+    server.record_auto_ident_result("1:30", 60.0, "ncm", [], blocked="cooldown")
+
+    assert len(server.state.ident_alerts) == 1
+    alert = server.state.ident_alerts[0]
+    assert alert["engine"] == "ncm" and alert["blocked"] == "cooldown"
+    assert "NetEase" in alert["msg"]
+
+    cached, missing = server.cached_ident_results("1:30", 60.0)
+    assert cached["ncm"]["blocked"] == "cooldown"
+    assert "ncm" not in missing
+
+
+def test_pipeline_order_includes_ncm_after_shazam(monkeypatch, tmp_path):
+    monkeypatch.setattr(server, "_find_audio_file", lambda: tmp_path / "audio.mp3")
+    monkeypatch.setitem(NCM_CONFIG, 'enabled', True)
+
+    assert server.IDENT_ENGINES == ("shazam", "ncm", "aha", "acrcloud")
+
+    first, _ = _start({"ts": "1:30"})
+    assert first["engine"] == "shazam"
+    server.release_ident_slot()
+
+    server.record_auto_ident_result("1:30", 60.0, "shazam", [], song="Song A")
+    second, job = _start({"ts": "1:30"})
+    assert second["engine"] == "ncm"
+    assert job["query_engines"] == ["ncm"]
+    server.release_ident_slot()
+
+
+def test_fresh_scan_clears_ncm_cooldown(monkeypatch, tmp_path):
+    monkeypatch.setattr(server, "_find_audio_file", lambda: tmp_path / "audio.mp3")
+
+    async def fake_job(job_id, ts, prep):
+        pass
+
+    monkeypatch.setattr(server, "_run_identify_all_job", fake_job)
+    ncm_api.mark_cooldown("test", seconds=600)
+    assert ncm_api.rate_limited() is True
+
+    resp = asyncio.run(server.handle_identify_all_start(_FakeRequest(ts="1:30", fresh="1")))
+    assert json.loads(resp.body)["status"] == "ok"
+    assert ncm_api.rate_limited() is False

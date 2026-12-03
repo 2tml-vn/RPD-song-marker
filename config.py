@@ -63,6 +63,26 @@ BASE_DIR = Path(__file__).parent
 SONG_OVERRIDES_FILE = BASE_DIR / "songs.json"
 RUNS_DIR = BASE_DIR / "runs"
 
+# --- NetEase Cloud Music Configuration ---
+# Recognition is delegated to the external ``ncmrecognize`` CLI: it does
+# local fingerprinting and one small POST per call. NetEase risk-control is
+# IP/behaviour based, so calls are spaced with jitter, risk-control signals
+# trigger a cooldown, and an on-disk cache keeps us from asking twice about
+# the same audio. NCM_ENABLED=0 disables the engine entirely.
+NCM_CONFIG = {
+    'enabled': os.getenv('NCM_ENABLED', '1').strip().lower()
+    not in ('0', 'false', 'no', 'off', ''),
+    # Command (or absolute path) used to invoke the CLI.
+    'command': os.getenv('NCM_COMMAND', 'ncmrecognize'),
+    'timeout': _env_float('NCM_TIMEOUT', 60.0),
+    # Jittered gap between calls: random.uniform(min_interval, max_interval).
+    'min_interval': _env_float('NCM_MIN_INTERVAL', 2.0),
+    'max_interval': _env_float('NCM_MAX_INTERVAL', 5.0),
+    # Risk-control penalty window (seconds) after -460 / empty / 403 / 503.
+    'cooldown_seconds': _env_float('NCM_COOLDOWN_SECONDS', 600.0),
+    'cache_file': BASE_DIR / "state" / "ncm_cache.json",
+}
+
 # --- Logging Configuration ---
 LOG_DIR = BASE_DIR / "logs"
 LOG_FILE = LOG_DIR / "jrpd.log"
