@@ -118,6 +118,28 @@ def _artist_names(recording: Dict[str, Any]) -> List[str]:
     return names
 
 
+def full_artist_credit(recording: Dict[str, Any]) -> str:
+    """Rebuild MusicBrainz's ``artist-credit`` as one faithful string.
+
+    ``artist-credit`` alternates artist objects with literal join-phrase
+    strings (e.g. ``"(cv. "``, ``")、"``). Keep every element in order, with
+    no deduplication and no separator of our own: MusicBrainz's phrases
+    already carry their own spaces and punctuation. Unlike _artist_names(),
+    this preserves repeated phrases such as one ``(cv. `` per voice actor.
+    """
+    parts = []
+    for credit in recording.get("artist-credit") or []:
+        if isinstance(credit, dict):
+            name = credit.get("name") or (credit.get("artist") or {}).get("name")
+        elif isinstance(credit, str):
+            name = credit
+        else:
+            name = None
+        if name:
+            parts.append(name)
+    return "".join(parts).strip()
+
+
 def _normalize_search(data: Dict[str, Any]) -> List[Dict[str, Any]]:
     results = []
     for rec in (data or {}).get("recording-list") or []:
@@ -138,6 +160,7 @@ def _normalize_search(data: Dict[str, Any]) -> List[Dict[str, Any]]:
             "title": rec.get("title", ""),
             "disambiguation": rec.get("disambiguation", ""),
             "artists": _artist_names(rec),
+            "artist_credit": full_artist_credit(rec),
             "releases": releases[:5],
             "release_date": first_release.get("date", ""),
             "length": rec.get("length"),
@@ -239,6 +262,11 @@ def flatten_recording(rec: Dict[str, Any]) -> List[Dict[str, str]]:
     if rec.get("length"):
         _add_field(fields, seen, "Length", _format_length(rec["length"]),
                    "recording.length")
+
+    # Faithful full credit string (join phrases and repeated occurrences
+    # preserved), as one selectable value for a single songs.json field.
+    _add_field(fields, seen, "Artist credit (full)", full_artist_credit(rec),
+               "recording.artist-credit[]")
 
     for credit in rec.get("artist-credit") or []:
         if not isinstance(credit, dict):

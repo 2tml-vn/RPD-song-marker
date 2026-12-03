@@ -8,6 +8,31 @@ import server
 
 MBID = "9f9f9f9f-1111-2222-3333-444444444444"
 
+# An artist-credit with repeated join-phrase strings: three "(cv. " phrases,
+# one per character/voice-actor pair. MusicBrainz stores these as literal
+# elements between the credited artists.
+MULTI_CREDIT = {
+    "id": MBID,
+    "title": "Future style",
+    "artist-credit": [
+        {"name": "高坂穂乃果", "artist": {"name": "高坂穂乃果", "sort-name": "Kosaka Honoka"}},
+        " (cv. ",
+        {"name": "新田恵海", "artist": {"name": "新田恵海", "sort-name": "Nitta Emi"}},
+        ")、",
+        {"name": "南ことり", "artist": {"name": "南ことり"}},
+        " (cv. ",
+        {"name": "内田彩", "artist": {"name": "内田彩"}},
+        ")、",
+        {"name": "園田海未", "artist": {"name": "園田海未"}},
+        " (cv. ",
+        {"name": "三森すずこ", "artist": {"name": "三森すずこ"}},
+        ")",
+    ],
+}
+EXPECTED_CREDIT = (
+    "高坂穂乃果 (cv. 新田恵海)、南ことり (cv. 内田彩)、園田海未 (cv. 三森すずこ)"
+)
+
 
 SAMPLE_SEARCH = {
     "recording-list": [
@@ -121,6 +146,7 @@ def test_search_normalizes_candidates_and_caches(fake_mbz):
     assert out["results"][0]["id"] == MBID
     assert out["results"][0]["title"] == "Bad Apple!!"
     assert out["results"][0]["artists"] == ["Alstroemeria Records"]
+    assert out["results"][0]["artist_credit"] == "Alstroemeria Records"
     assert out["results"][0]["releases"] == ["Lovelight"]
     assert fake_mbz.search_calls[-1]["artist"] == "Alstroemeria Records"
     assert fake_mbz.search_calls[-1]["limit"] == 5
@@ -149,6 +175,7 @@ def test_get_fields_flattens_dedupes_and_formats(fake_mbz):
     assert ("Artist alias", "Alstroemeria") in pairs
     assert ("Recording alias", "Bad Apple") in pairs
     assert ("Release title", "Lovelight") in pairs
+    assert ("Artist credit (full)", "Alstroemeria Records") in pairs
     assert ("Tag", "vocaloid") in pairs
     assert ("Length", "2:32") in pairs
     # Duplicate alias and release title values are collapsed.
@@ -159,6 +186,21 @@ def test_get_fields_flattens_dedupes_and_formats(fake_mbz):
     assert fake_mbz.detail_calls[0][0] == MBID
     assert "aliases" in fake_mbz.detail_calls[0][1]
     assert "tags" in fake_mbz.detail_calls[0][1]
+
+
+def test_full_credit_preserves_repeated_join_phrases(fake_mbz):
+    # Search results carry the faithful credit string.
+    result = mbz._normalize_search({"recording-list": [MULTI_CREDIT]})[0]
+    assert result["artist_credit"] == EXPECTED_CREDIT
+    assert EXPECTED_CREDIT.count("(cv.") == 3
+    # The legacy flat list still dedupes repeated phrases — it is not used
+    # for the displayed credit anymore.
+    assert result["artists"].count(" (cv. ") == 1
+
+    # The same string is selectable from the detail mapping table.
+    fake_mbz.detail_result = {"recording": MULTI_CREDIT}
+    pairs = [(f["label"], f["value"]) for f in mbz.get_fields(MBID)["fields"]]
+    assert ("Artist credit (full)", EXPECTED_CREDIT) in pairs
 
 
 def test_errors_are_user_facing(fake_mbz):

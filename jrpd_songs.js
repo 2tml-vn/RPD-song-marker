@@ -963,7 +963,9 @@ function openMusicBrainzLookup(songKey, songData, fieldInputs) {
         main.style.cssText = "font-weight: bold; color: #ddd; word-break: break-word;";
         row.appendChild(main);
         const sub = document.createElement("div");
-        const artists = (rec.artists || []).join(", ");
+        // artist_credit preserves MusicBrainz's own join phrases and spacing;
+        // older/cached payloads only have the flat artists array.
+        const artists = rec.artist_credit || (rec.artists || []).join(", ");
         const releases = (rec.releases || []).slice(0, 3).join(" / ");
         sub.textContent = [
             artists ? "Artist: " + artists : "",
