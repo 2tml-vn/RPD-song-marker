@@ -50,50 +50,66 @@ class _FakeRequest:
         self.query = query
 
 
+def test_hours_and_minutes_always_have_a_leading_zero():
+    assert bili_results.format_bilibili_timestamp(0) == "00:00"
+    assert bili_results.format_bilibili_timestamp(9) == "00:09"
+    assert bili_results.format_bilibili_timestamp(9 * 60 + 30) == "09:30"
+    assert bili_results.format_bilibili_timestamp(10 * 60) == "10:00"
+    assert bili_results.format_bilibili_timestamp(3661) == "01:01:01"
+    assert bili_results.format_bilibili_timestamp(360000) == "100:00:00"
+
+
+def test_adjusted_rows_pad_hours_too():
+    assert bili_results.adjusted_timestamps(
+        ["1:00:05", "1:20:30"], 0.0) == [
+            ("1:00:05", "01:00:05"), ("1:20:30", "01:20:30"),
+        ]
+
+
 def test_marks_in_first_ten_seconds_collapse_to_zero():
     assert bili_results.adjusted_timestamps(
         ["0:00", "0:05", "0:20"], 120.0) == [
-            ("0:00", "0:00"), ("0:20", "0:20"),
+            ("0:00", "00:00"), ("0:20", "00:20"),
         ]
     # The override may exceed the 3s cap.
     assert bili_results.adjusted_timestamps(
         ["0:09", "0:30"], 120.0) == [
-            ("0:09", "0:00"), ("0:30", "0:30"),
+            ("0:09", "00:00"), ("0:30", "00:30"),
         ]
 
 
 def test_exact_ten_seconds_is_fine():
     assert bili_results.adjusted_timestamps(
         ["0:10", "0:20"], 120.0) == [
-            ("0:10", "0:10"), ("0:20", "0:20"),
+            ("0:10", "00:10"), ("0:20", "00:20"),
         ]
 
 
-def test_mark_moves_earlier_only_up_to_three_seconds():
-    # A 7s gap needs exactly a 3s rewind, so it is fully fixable.
+def test_mark_moves_earlier_only_up_to_five_seconds():
+    # A 7s gap needs a 3s rewind, so it is fully fixable.
     assert bili_results.adjusted_timestamps(
         ["0:41", "0:48"], 120.0) == [
-            ("0:41", "0:38"), ("0:48", "0:48"),
+            ("0:41", "00:38"), ("0:48", "00:48"),
         ]
-    # A 6s gap would need 4s: capped at 3s, the short gap is kept best-effort.
+    # A 6s gap needs a 4s rewind, which is within the 5s cap.
     assert bili_results.adjusted_timestamps(
         ["0:41", "0:47"], 120.0) == [
-            ("0:41", "0:38"), ("0:47", "0:47"),
+            ("0:41", "00:37"), ("0:47", "00:47"),
         ]
 
 
 def test_cascade_shifts_earlier_marks_too():
     assert bili_results.adjusted_timestamps(
         ["1:00", "1:19", "1:28", "1:36"], 120.0) == [
-            ("1:00", "1:00"), ("1:19", "1:16"),
-            ("1:28", "1:26"), ("1:36", "1:36"),
+            ("1:00", "01:00"), ("1:19", "01:16"),
+            ("1:28", "01:26"), ("1:36", "01:36"),
         ]
 
 
 def test_last_mark_leaves_ten_seconds_before_video_end():
     assert bili_results.adjusted_timestamps(
         ["0:00", "1:53"], 120.0) == [
-            ("0:00", "0:00"), ("1:53", "1:50"),
+            ("0:00", "00:00"), ("1:53", "01:50"),
         ]
 
 
@@ -101,9 +117,9 @@ def test_derived_rows_use_dash_and_keep_flags():
     rows = bili_results.format_bilibili_rows(
         {"0:41": "Unidentified", "0:48": ""},
         {"0:48"},
-        [("0:41", "0:36"), ("0:48", "0:48")],
+        [("0:41", "00:36"), ("0:48", "00:48")],
     )
-    assert rows == ["0:00 start\n", "0:36 -\n", "0:48 - 🚩\n"]
+    assert rows == ["00:00 start\n", "00:36 -\n", "00:48 - 🚩\n"]
 
 
 def test_raw_results_stay_untouched(bili_session):
@@ -115,7 +131,7 @@ def test_raw_results_stay_untouched(bili_session):
     assert result["ok"]
     assert (bili_session / "results.txt").read_text(encoding="utf-8") == raw
     derived = (bili_session / "bilibili_results.txt").read_text(encoding="utf-8")
-    assert derived == HEADER + "0:00 start\n0:38 -\n0:48 Song - Artist\n"
+    assert derived == HEADER + "00:00 start\n00:38 -\n00:48 Song - Artist\n"
     assert "Short gaps" not in derived
 
 
@@ -129,7 +145,7 @@ def test_panel_clear_writes_blank_raw_and_dash_in_derived(bili_session):
     assert json.loads(resp.text)["status"] == "ok"
     assert path.read_text(encoding="utf-8") == "0:41 \n"
     assert (bili_session / "bilibili_results.txt").read_text(encoding="utf-8") == (
-        HEADER + "0:00 start\n0:41 -\n")
+        HEADER + "00:00 start\n00:41 -\n")
 
 
 def test_non_bilibili_session_has_no_derived_file(bili_session, monkeypatch):

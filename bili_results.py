@@ -10,7 +10,6 @@ import logging
 
 import audio_utils
 import shared_utils
-from audio_utils import format_timestamp_for_youtube
 
 logger = logging.getLogger("JRPD")
 
@@ -19,7 +18,23 @@ BILI_EMPTY_MARKER = "-"
 MIN_SPACING = 10.0
 MAX_EARLY_SHIFT = 5.0
 EARLY_OVERRIDE_END = 10.0
-START_LINE = "0:00 start"
+START_LINE = "00:00 start"
+
+
+def format_bilibili_timestamp(total_seconds) -> str:
+    """Format a Bilibili row timestamp with two-digit hour/minute fields.
+
+    The derived file always pads hour and minute: ``00:00``, ``09:30``,
+    ``01:01:01``. Raw ``results.txt`` uses ``format_timestamp_for_youtube``
+    instead and keeps its unpadded shape.
+    """
+    try:
+        m, s = divmod(int(round(float(total_seconds))), 60)
+        h, m = divmod(m, 60)
+        return f"{h:02d}:{m:02d}:{s:02d}" if h > 0 else f"{m:02d}:{s:02d}"
+    except (ValueError, TypeError, OverflowError) as e:
+        logger.warning(f"Error formatting Bilibili timestamp {total_seconds}: {e}")
+        return "00:00"
 
 
 def adjusted_timestamps(keys, duration=0.0) -> list:
@@ -55,7 +70,7 @@ def adjusted_timestamps(keys, duration=0.0) -> list:
             shift = min(MIN_SPACING - gap, MAX_EARLY_SHIFT)
             prev[1] = max(0.0, prev[1] - shift)
 
-    return [(original, format_timestamp_for_youtube(adjusted))
+    return [(original, format_bilibili_timestamp(adjusted))
             for original, adjusted in rows]
 
 
