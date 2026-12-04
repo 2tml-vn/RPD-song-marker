@@ -6489,7 +6489,7 @@
     "remap": "僕らのLIVE 君とのLIFE"
   },
   "僕らのLIVE 君とのLIFE (HONOKA Mix)": {
-    "artist_orig": "新田恵海"
+    "remap": "僕らのLIVE 君とのLIFE"
   },
   "僕らのLIVE 君とのLIFE (UMI Mix)": {
     "remap": "僕らのLIVE 君とのLIFE"
@@ -7417,6 +7417,9 @@
     "intl": ""
   },
   "未熟DREAMER (Off Vocal)": {
+    "remap": "未熟DREAMER"
+  },
+  "未熟DREAMER (小原鞠莉 Solo Ver.)": {
     "remap": "未熟DREAMER"
   },
   "未熟DREAMER[第9話挿入歌(TVサイズ)]": {
