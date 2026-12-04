@@ -67,8 +67,8 @@ RUNS_DIR = BASE_DIR / "runs"
 # Recognition is delegated to the external ``ncmrecognize`` CLI: it does
 # local fingerprinting and one small POST per call. NetEase risk-control is
 # IP/behaviour based, so calls are spaced with jitter, risk-control signals
-# trigger a cooldown, and an on-disk cache keeps us from asking twice about
-# the same audio. NCM_ENABLED=0 disables the engine entirely.
+# trigger a cooldown, and an in-process cache keeps us from asking twice about
+# the same audio within a session. NCM_ENABLED=0 disables the engine entirely.
 NCM_CONFIG = {
     'enabled': os.getenv('NCM_ENABLED', '1').strip().lower()
     not in ('0', 'false', 'no', 'off', ''),
@@ -80,7 +80,6 @@ NCM_CONFIG = {
     'max_interval': _env_float('NCM_MAX_INTERVAL', 5.0),
     # Risk-control penalty window (seconds) after -460 / empty / 403 / 503.
     'cooldown_seconds': _env_float('NCM_COOLDOWN_SECONDS', 600.0),
-    'cache_file': BASE_DIR / "state" / "ncm_cache.json",
 }
 
 # --- MusicBrainz Configuration ---

@@ -42,10 +42,8 @@ SAMPLE_STDOUT = "fingerprint: 16.000s audio, form duration 15s (truncate)\n" + j
 def reset_ncm_state(monkeypatch, tmp_path):
     ncm_api.clear_cooldown()
     monkeypatch.setattr(ncm_api, "_last_call", 0.0)
-    monkeypatch.setattr(ncm_api, "_cache_loaded", False)
     with ncm_api._cache_lock:
         ncm_api._cache.clear()
-    monkeypatch.setitem(NCM_CONFIG, "cache_file", tmp_path / "ncm_cache.json")
     monkeypatch.setitem(NCM_CONFIG, "min_interval", 0.0)
     monkeypatch.setitem(NCM_CONFIG, "max_interval", 0.0)
     monkeypatch.setitem(NCM_CONFIG, "enabled", True)
@@ -122,7 +120,7 @@ def test_subprocess_decodes_stdout_as_utf8(tmp_path):
     assert result["title"] == "焦燥アンドロイド"
 
 
-def test_recognize_uses_persistent_cache(monkeypatch, tmp_path):
+def test_recognize_uses_session_cache(monkeypatch, tmp_path):
     snippet = tmp_path / "clip.wav"
     snippet.write_bytes(b"fake-audio")
     calls = []
@@ -144,7 +142,8 @@ def test_recognize_uses_persistent_cache(monkeypatch, tmp_path):
     assert first == second
     assert first["title"] == _SONG["name"]
     assert len(calls) == 1  # second call answered from cache
-    assert (tmp_path / "ncm_cache.json").exists()
+    # Session-only: reused in-process, never written to disk.
+    assert not (tmp_path / "ncm_cache.json").exists()
 
 
 def test_recognize_fast_exits_during_cooldown(monkeypatch, tmp_path):

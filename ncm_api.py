@@ -6,8 +6,9 @@ module adds three guardrails around it:
 * jittered spacing between calls (NetEase risk-control is IP/behaviour based);
 * an in-process cooldown after risk-control signals (``code: -460``, empty or
   unparseable responses, HTTP 403/503) — we never retry into a ban;
-* an on-disk cache keyed by the audio bytes so the same clip is never asked
-  about twice, even across restarts.
+* an in-process cache keyed by the audio bytes so the same clip is never
+  asked about twice within a session. It is deliberately not persisted:
+  each new video/session starts with an empty cache.
 
 ``recognize()`` returns the same shape as the other engines in
 ``identifier.py``: ``{title, artist, en_title, detail, candidates, raw,
@@ -19,14 +20,11 @@ import asyncio
 import hashlib
 import json
 import logging
-import os
 import random
 import re
 import subprocess
-import tempfile
 import threading
 import time
-from pathlib import Path
 from typing import Any, Dict, Optional
 
 from config import NCM_CONFIG
@@ -85,47 +83,11 @@ def clear_cooldown() -> None:
         _cooldown_until = 0.0
 
 
-# Persistent cache: sha256(clip bytes) -> normalized result (or None for a
-# definitive no-match). Written atomically so a crash cannot corrupt it.
+# Session-only cache: sha256(clip bytes) -> normalized result (or None for a
+# definitive no-match). Held in memory only, so it lives exactly as long as
+# this process and is empty for every new video/session.
 _cache_lock = threading.Lock()
 _cache: Dict[str, Any] = {}
-_cache_loaded = False
-
-
-def _cache_path() -> Path:
-    return Path(NCM_CONFIG['cache_file'])
-
-
-def _load_cache() -> None:
-    global _cache, _cache_loaded
-    with _cache_lock:
-        if _cache_loaded:
-            return
-        _cache_loaded = True
-        path = _cache_path()
-        try:
-            if path.exists():
-                with path.open('r', encoding='utf-8') as f:
-                    data = json.load(f)
-                if isinstance(data, dict):
-                    _cache = data
-                    logger.info("[NCM] Loaded %d cached recognition(s)", len(_cache))
-        except (OSError, json.JSONDecodeError) as e:
-            logger.debug("[NCM] Could not load cache: %s", e)
-
-
-def _save_cache() -> None:
-    path = _cache_path()
-    path.parent.mkdir(parents=True, exist_ok=True)
-    fd, tmp = tempfile.mkstemp(dir=str(path.parent), prefix=".ncm_cache.", suffix=".tmp")
-    try:
-        with os.fdopen(fd, 'w', encoding='utf-8') as f:
-            json.dump(_cache, f, ensure_ascii=False)
-        os.replace(tmp, path)
-    except Exception:
-        if os.path.exists(tmp):
-            os.unlink(tmp)
-        raise
 
 
 def _clip_key(file_path) -> str:
@@ -276,7 +238,6 @@ async def recognize(file_path, command=None, timeout=None, stop_event=None) -> O
         logger.debug("[NCM] Cannot read %s: %s", file_path, e)
         return None
 
-    _load_cache()
     with _cache_lock:
         if key in _cache:
             result = _cache[key]
@@ -336,8 +297,4 @@ async def recognize(file_path, command=None, timeout=None, stop_event=None) -> O
 
     with _cache_lock:
         _cache[key] = result  # None is a cached definitive no-match
-        try:
-            _save_cache()
-        except OSError as e:
-            logger.debug("[NCM] Could not persist cache: %s", e)
     return result
