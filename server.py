@@ -433,20 +433,42 @@ async def handle_open_editor(request: web.Request) -> web.Response:
             else:
                 logger.warning("[OPEN] bilibili_results.txt does not exist yet")
 
-        # One launch per file: plain notepad.exe ignores extra arguments,
-        # while Notepad++ would open both paths in tabs of one instance.
-        for path in paths:
-            try:
-                if os.path.exists(EDITOR_PATH):
-                    subprocess.Popen([EDITOR_PATH, str(path)])
-                    logger.info(f"[OPEN] {path.name} opened in editor: {EDITOR_PATH}")
-                else:
-                    subprocess.Popen(f'start notepad++ "{path}"', shell=True)
-                    logger.info(f"[OPEN] {path.name} opened via notepad++ command")
-            except OSError as e:
-                logger.warning(f"[OPEN] Could not open {path.name} in editor: {e}")
-            except Exception as e:
-                logger.warning(f"[OPEN] Unexpected error opening {path.name}: {e}")
+        if not paths:
+            return await _status_response()
+
+        editor_exists = os.path.exists(EDITOR_PATH)
+        # Notepad++ is single-instance: two quick, separate launches race for
+        # ownership and can open the derived tab before results.txt. Passing
+        # all paths to one invocation keeps the tab order deterministic
+        # (results.txt first, bilibili_results.txt next). Plain notepad.exe
+        # ignores extra arguments, so it still gets one launch per file.
+        combine_paths = not editor_exists or "notepad++" in Path(EDITOR_PATH).name.lower()
+
+        def launch(target_paths):
+            names = ", ".join(p.name for p in target_paths)
+            if editor_exists:
+                subprocess.Popen([EDITOR_PATH, *(str(p) for p in target_paths)])
+                logger.info(f"[OPEN] {names} opened in editor: {EDITOR_PATH}")
+            else:
+                quoted = " ".join(f'"{p}"' for p in target_paths)
+                subprocess.Popen(f'start notepad++ {quoted}', shell=True)
+                logger.info(f"[OPEN] {names} opened via notepad++ command")
+
+        try:
+            if combine_paths:
+                launch(paths)
+            else:
+                for path in paths:
+                    try:
+                        launch([path])
+                    except OSError as e:
+                        logger.warning(f"[OPEN] Could not open {path.name} in editor: {e}")
+                    except Exception as e:
+                        logger.warning(f"[OPEN] Unexpected error opening {path.name}: {e}")
+        except OSError as e:
+            logger.warning(f"[OPEN] Could not open editor: {e}")
+        except Exception as e:
+            logger.warning(f"[OPEN] Unexpected error opening editor: {e}")
     except Exception as e:
         logger.warning(f"[OPEN] Unexpected error: {e}")
 
