@@ -50,7 +50,7 @@
     "artist_orig": "f(x)"
   },
   "45秒": {
-    "intl": "45 Seconds",
+    "intl": "",
     "artist_orig": "れすぽん"
   },
   "45秒 (feat. 初音ミク)": {
@@ -356,6 +356,13 @@
   "Blessing (Singers Version B)": {
     "remap": "Blessing"
   },
+  "Bling - Bang - Bang - Born": {
+    "artist_orig": "Creepy Nuts",
+    "intl": ""
+  },
+  "Bling - Bang - Bang - Born (From \"Mashle: Magic and Muscles\") [Metal Version]": {
+    "remap": "Bling - Bang - Bang - Born"
+  },
   "Bling-Bang-Bang-Born": {
     "artist_orig": "Creepy Nuts"
   },
@@ -520,6 +527,9 @@
     "artist_orig": "Giga"
   },
   "CH4NGE (feat. Kafu)": {
+    "remap": "CH4NGE"
+  },
+  "CH4NGE (feat. 可不)": {
     "remap": "CH4NGE"
   },
   "CH4NGE - Self Cover": {
@@ -787,6 +797,9 @@
     "artist_orig": "Vivid BAD SQUAD"
   },
   "DAYBREAK FRONTLINE (feat. Azusawa Kohane&Shiraishi An&Shinonome Akito&Aoyagi Toya&Hatsune Miku)": {
+    "remap": "DAYBREAK FRONTLINE"
+  },
+  "DAYBREAK FRONTLINE (feat. 小豆沢こはね&白石杏&東雲彰人&青柳冬弥&初音ミク)": {
     "remap": "DAYBREAK FRONTLINE"
   },
   "DAYBREAK FRONTLINE (feat. 小豆沢こはね, 白石杏, 東雲彰人, 青柳冬弥 & Hatsune Miku)": {
@@ -1193,6 +1206,13 @@
   "Gangnam Style": {
     "artist_orig": "サイ"
   },
+  "Gaze on Me!": {
+    "artist_orig": "ウオッカ (CV. 大橋彩香)/ダイワスカーレット (CV. 木村千咲)/マヤノトップガン (CV. 星谷美緒)/スマートファルコン (CV. 大和田仁美)/ダイタクヘリオス (CV. 山根 綺)/サクラローレル (CV. 真野美月)/ヤマニンゼファー (CV. 今泉りおな)/ダイイチルビー (CV. 礒部花凜)/アストンマーチャン (CV. 井上ほの花)/ケイエスミラクル (CV. 佐藤日向)"
+  },
+  "Gaze on Me！": {
+    "artist_orig": "Umamusume: Pretty Derby",
+    "intl": ""
+  },
   "Gee": {
     "artist_orig": "Girls' Generation",
     "intl": "",
@@ -1521,10 +1541,11 @@
     "artist_orig": "宝鐘マリン"
   },
   "Iなんです": {
-    "intl": "I Nandesu",
-    "artist_orig": "I Nandesu",
-    "artist_intl": "",
-    "remap": ""
+    "intl": "",
+    "artist_orig": "rerulili"
+  },
+  "Iなんです (feat. 宵崎奏, 朝比奈まふゆ, 東雲絵名, 暁山瑞希 & 初音ミク)": {
+    "remap": "Iなんです"
   },
   "Jellyfish": {
     "artist_orig": "5yncri5e!"
@@ -1604,6 +1625,9 @@
     "artist_orig": "ワンダーランズ×ショウタイム"
   },
   "KiRa-KiRa Sensation!": {
+    "artist_orig": "μ's"
+  },
+  "KiRa-KiRa Sensation! (Off Vocal)": {
     "artist_orig": "μ's"
   },
   "KiRa-KiRa Sensation! - NOZOMI Mix": {
@@ -1833,6 +1857,9 @@
   },
   "Love Me More": {
     "artist_orig": "Apink"
+  },
+  "Love Me, Love Me, Love Me (feat. Hatsune Miku)": {
+    "artist_orig": "Iruy.Online"
   },
   "LOVE PARFAIT": {
     "artist_orig": "The Shinbi House"
@@ -2145,6 +2172,9 @@
     "artist_orig": "MORE MORE JUMP!"
   },
   "MOTTO!!! (feat. Hanasato Minori&Kiritani Haruka&Momoi Airi&Hinomori Shizuku&Hatsune Miku)": {
+    "remap": "MOTTO!!!"
+  },
+  "MOTTO!!! (feat. 花里みのり&桐谷遥&桃井愛莉&日野森雫&初音ミク)": {
     "remap": "MOTTO!!!"
   },
   "MOTTO!!! (feat. 花里みのり, 桐谷遥, 桃井愛莉, 日野森雫 & 初音ミク)": {
@@ -2802,6 +2832,10 @@
   "SENBONZAKURA": {
     "artist_orig": "Kurousa-P"
   },
+  "Senbonzakura (10th Anniversary Ver.) [2021 Live]": {
+    "intl": "Senbonzakura",
+    "artist_orig": "Tokyo Philharmonic Orchestra"
+  },
   "SENBONZAKURA - COVER": {
     "remap": "SENBONZAKURA"
   },
@@ -3236,6 +3270,9 @@
   "TOKIMEKI Runners (TVアニメ挿入歌Ver.)": {
     "remap": "TOKIMEKI Runners"
   },
+  "Tokugawa Cup Noodle Ban": {
+    "artist_orig": "Sepetuzke"
+  },
   "Tokyo Drift": {
     "artist_orig": "TERIYAKI BOYZ"
   },
@@ -3552,6 +3589,15 @@
     "artist_orig": "つるの剛士 & ことのみ児童合唱団",
     "remap": "全力全開! ゼンカイジャー"
   },
+  "【AI初音未来cover】千本樱": {
+    "remap": "千本樱"
+  },
+  "【AI卓芙cover】Gaze on Me！": {
+    "remap": "Gaze on Me！"
+  },
+  "【UN202】【柚恩翻跳】うまぴょい伝説（马儿蹦跳传说）": {
+    "remap": "うまぴょい伝説"
+  },
   "〜↑↑": {
     "artist_orig": "赤城ウェン"
   },
@@ -3604,6 +3650,10 @@
     "artist_orig": "しぐれうい",
     "artist_intl": "",
     "remap": ""
+  },
+  "うっせぇわ": {
+    "artist_orig": "Ado",
+    "intl": "Usseewa"
   },
   "うまぴょい伝説": {
     "intl": "Umapyoi Legend",
@@ -3792,7 +3842,7 @@
     "artist_orig": "夏山よつぎ"
   },
   "ころしちゃった! (feat. 初音ミク)": {
-    "artist_orig": "夏山よつぎ"
+    "remap": "ころしちゃった!"
   },
   "ごはん食べヨ": {
     "intl": "Let's eat food",
@@ -5122,6 +5172,9 @@
   "セカイはまだ始まってすらいない": {
     "intl": "The World Hasn't Even Started Yet",
     "artist_orig": "ワンダーランズ×ショウタイム"
+  },
+  "セカイはまだ始まってすらいない (feat. 天馬司, 鳳えむ, 草薙寧々, 神代類 & 初音ミク)": {
+    "remap": "セカイはまだ始まってすらいない"
   },
   "セブンティーン": {
     "artist_orig": "YOASOBI",
@@ -6615,6 +6668,9 @@
   "千本桜 feat.初音ミク": {
     "remap": "千本桜"
   },
+  "千本樱": {
+    "remap": "千本桜"
+  },
   "千盏": {
     "artist_orig": "SING女团"
   },
@@ -6653,6 +6709,9 @@
   },
   "可愛くてごめん (feat. HoneyWorks & かぴ) [ぶりっ子ブリブリボンキュッボン]": {
     "remap": "可愛くてごめん"
+  },
+  "可愛くてごめん (feat. かぴ)": {
+    "artist_orig": "HoneyWorks"
   },
   "可愛くてごめん (feat. ちゅーたん(CV:早見沙織))": {
     "remap": "可愛くてごめん"
@@ -6852,6 +6911,9 @@
   "大いなる愛の前に全ては巡り来る": {
     "artist_orig": "Eden, あんさんぶるスターズ！！",
     "intl": "Oinaru Ai no Mae ni Subete wa Megurikuru"
+  },
+  "大喜": {
+    "artist_orig": "泠鸢yousa, 音阙诗听"
   },
   "大声ダイヤモンド": {
     "intl": "Ogoediamond",
@@ -7065,6 +7127,10 @@
   "微熱からMystery": {
     "artist_orig": "lily white & μ's"
   },
+  "徳川カップヌードル禁止令": {
+    "artist_orig": "草薙寧々, ネネロボ, ミクダヨー, 鏡音レン, KAITO, Mitchie M",
+    "intl": "Tokugawa Cup Noodle Ban"
+  },
   "心のプラカード": {
     "intl": "Kokoro no Placard"
   },
@@ -7219,6 +7285,10 @@
     "intl": "Aishiteru Banzai!",
     "artist_orig": "μ's"
   },
+  "愛して愛して愛して": {
+    "artist_orig": "きくお",
+    "intl": "Aishite Aishite Aishite"
+  },
   "愛のシュプリーム!": {
     "intl": "Love Supreme!",
     "artist_orig": "fhána"
@@ -7336,8 +7406,16 @@
     "remap": "金曜日のおはよう",
     "artist_orig": "张昕[女]"
   },
+  "星空オーケストラ": {
+    "artist_orig": "ワンダーランズ×ショウタイム",
+    "intl": "Hoshizora Orchestra"
+  },
+  "星空オーケストラ (feat. 天馬司, 鳳えむ, 草薙寧々, 神代類 & 巡音ルカ)": {
+    "remap": "星空オーケストラ"
+  },
   "春を告げる": {
-    "artist_orig": "yama"
+    "artist_orig": "yama",
+    "intl": "Haru wo Tsugeru"
   },
   "春嵐": {
     "artist_orig": "john",
@@ -7463,6 +7541,9 @@
     "artist_orig": "李艺彤"
   },
   "此刻Memories (BDF2024主题曲)": {
+    "artist_orig": "李艺彤"
+  },
+  "此刻Memories(BDF2024主题曲)": {
     "artist_orig": "李艺彤"
   },
   "残酷な天使のテーゼ": {
@@ -7727,8 +7808,11 @@
     "artist_orig": "Reol"
   },
   "箱庭のコラル": {
-    "intl": "Coral",
+    "intl": "Hakoniwa no Coral",
     "artist_orig": "ワンダーランズ×ショウタイム"
+  },
+  "箱庭のコラル (feat. 天馬司&鳳えむ&草薙寧々&神代類&KAITO)": {
+    "remap": "箱庭のコラル"
   },
   "粛聖!! ロリ神レクイエム☆": {
     "intl": "SyukuseiLorikamiRequiem",
@@ -7783,7 +7867,8 @@
     "remap": ""
   },
   "群青": {
-    "artist_orig": "YOASOBI"
+    "artist_orig": "YOASOBI",
+    "intl": "Gunjou"
   },
   "翠いカナリア": {
     "artist_orig": "三船栞子",
@@ -7793,7 +7878,7 @@
     "artist_orig": "兰音Reine"
   },
   "聚光 (BDF2023主题曲兰音Reine版)": {
-    "artist_orig": "兰音Reine"
+    "remap": "聚光"
   },
   "脱法ロック": {
     "intl": "Dappou Rock",
@@ -7845,6 +7930,9 @@
     "intl": "Koshitantan",
     "artist_intl": "",
     "remap": ""
+  },
+  "虎视眈眈": {
+    "remap": "虎視眈々"
   },
   "虚無さん": {
     "intl": "Mr.Nihil",
@@ -7960,6 +8048,9 @@
   "限りなく灰色へ": {
     "intl": "Kagirinaku haiiro he",
     "artist_orig": "25時、ナイトコードで。"
+  },
+  "限りなく灰色へ (feat. 宵崎奏&朝比奈まふゆ&東雲絵名&暁山瑞希&鏡音リン)": {
+    "remap": "限りなく灰色へ"
   },
   "限りなく灰色へ (feat. 宵崎奏, 朝比奈まふゆ, 東雲絵名, 暁山瑞希 & 鏡音リン)": {
     "remap": "限りなく灰色へ"
