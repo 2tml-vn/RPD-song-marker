@@ -14,6 +14,11 @@ let jrpdAutoCollapseRecheckTimer = null; // re-check while a re-identify job run
 let jrpdAutoExpandActive = false;        // current expansion was made by auto behavior
 let jrpdAutoExpandMutedVid = null;       // per-video mute of auto-expand
 
+// ---- Half-screen mode (temporary, in-memory toggle on the panel header) ----
+// Never persisted: the snapshot is restored verbatim on the second click.
+let jrpdHalfScreenActive = false;
+let jrpdHalfScreenSnapshot = null;
+
 // ---- Server URL helpers (YouTube loopback vs Bilibili LAN) ----
 function getReviewServerUrl() {
     if (typeof jrpdGetServerBase === "function") return jrpdGetServerBase();
@@ -209,6 +214,7 @@ function updateAutoExpandToggleButton(btn) {
  */
 function jrpdRunAutoCollapse() {
     jrpdAutoCollapseTimer = null;
+    if (jrpdHalfScreenActive) return; // temporary layout owns the panel state
     if (!jrpdAutoExpandActive) return;
     if (typeof identifyActiveJobTs === "function" && identifyActiveJobTs()) {
         if (!jrpdAutoCollapseRecheckTimer) {
@@ -238,6 +244,7 @@ function jrpdRunAutoCollapse() {
  */
 function jrpdAutoExpandOnIdentResult() {
     try {
+        if (jrpdHalfScreenActive) return; // don't fight the temporary layout
         if (!jrpdAutoExpandEnabled()) return;
         const currentVid = (typeof jrpdCurrentVideoId === "function") ? jrpdCurrentVideoId() : null;
         if (currentVid && jrpdAutoExpandMutedVid === currentVid) return;
@@ -1057,6 +1064,123 @@ function savePanelPrefs(updates) {
 }
 
 /**
+ * Persist panel geometry, except while half-screen mode is active. That mode
+ * is temporary: its 50vw/100vh geometry must never overwrite the user's
+ * saved size/position (ResizeObserver, drag and resize all funnel here).
+ */
+function jrpdSavePanelGeometry(updates) {
+    if (jrpdHalfScreenActive) return;
+    savePanelPrefs(updates);
+}
+
+/** Keep an open songs panel from overlapping the results panel. */
+function jrpdRepositionSongsPanelIfOpen() {
+    const songsPanel = document.getElementById("jrpd-unified-panel");
+    if (!songsPanel || songsPanel.style.display === "none") return;
+    if (typeof positionSongPanels === "function") positionSongPanels();
+}
+
+/** Apply a font size to the list and every rendered row. */
+function jrpdSetReviewFontSize(size, persist = true) {
+    size = parseInt(size, 10);
+    if (isNaN(size)) return;
+    reviewFontSize = size;
+    const list = document.getElementById("jrpd-results-list");
+    if (list) {
+        list.style.fontSize = size + "px";
+        // Rows carry their own inline font-size (set at creation time),
+        // so the container change alone has no visible effect.
+        list.querySelectorAll("[data-result-row]").forEach(row => {
+            row.style.fontSize = size + "px";
+        });
+    }
+    const select = document.getElementById("jrpd-font-size-select");
+    if (select && select.value !== String(size)) select.value = String(size);
+    if (persist && !jrpdHalfScreenActive) savePanelPrefs({ fontSize: size });
+}
+
+/** Reflect the half-screen toggle state on its header button. */
+function jrpdRefreshHalfScreenButton(btn) {
+    const button = btn || document.getElementById("jrpd-halfscreen-btn");
+    if (!button) return;
+    button.textContent = jrpdHalfScreenActive ? "◨" : "◧";
+    button.title = jrpdHalfScreenActive
+        ? "Restore previous panel size, position and font"
+        : "Expand panel to the right half (font 20)";
+    button.style.background = jrpdHalfScreenActive ? "#ef6c00" : "#0f3460";
+}
+
+/**
+ * Toggle a temporary "right half" layout: panel pinned to the right half of
+ * the viewport at font 20. The second click restores size, position, font and
+ * collapse state exactly as they were when the mode was entered.
+ */
+function jrpdToggleHalfScreen() {
+    const panel = document.getElementById("jrpd-results-panel");
+    if (!panel) return;
+    const btn = document.getElementById("jrpd-halfscreen-btn");
+
+    if (!jrpdHalfScreenActive) {
+        jrpdHalfScreenSnapshot = {
+            width: panel.style.width,
+            height: panel.style.height,
+            left: panel.style.left,
+            top: panel.style.top,
+            right: panel.style.right,
+            bottom: panel.style.bottom,
+            expandedHeight: panel.dataset.expandedHeight,
+            fontSize: reviewFontSize,
+            collapsed: resultsPanelCollapsed
+        };
+        jrpdHalfScreenActive = true;
+        jrpdCancelAutoCollapse();
+        if (resultsPanelCollapsed) setResultsPanelCollapsed(false, false);
+
+        panel.style.width = "50vw";
+        panel.style.height = "100vh";
+        panel.style.top = "0";
+        panel.style.right = "0";
+        panel.style.left = "auto";
+        panel.style.bottom = "auto";
+
+        jrpdSetReviewFontSize(20, false);
+        const select = document.getElementById("jrpd-font-size-select");
+        if (select) select.disabled = true;
+
+        jrpdRefreshHalfScreenButton(btn);
+        jrpdRepositionSongsPanelIfOpen();
+        showToast("Panel expanded to the right half (font 20)", "#ff9800");
+        return;
+    }
+
+    const s = jrpdHalfScreenSnapshot;
+    if (s) {
+        // Collapse first (it rewrites height + dataset.expandedHeight), then
+        // put back the captured expanded height and the inline geometry.
+        setResultsPanelCollapsed(s.collapsed, false);
+        if (s.expandedHeight != null) panel.dataset.expandedHeight = s.expandedHeight;
+        else delete panel.dataset.expandedHeight;
+
+        const geometry = {
+            width: s.width, height: s.height, left: s.left,
+            top: s.top, right: s.right, bottom: s.bottom
+        };
+        Object.keys(geometry).forEach(prop => {
+            if (geometry[prop]) panel.style.setProperty(prop, geometry[prop]);
+            else panel.style.removeProperty(prop);
+        });
+        jrpdSetReviewFontSize(s.fontSize, false);
+    }
+    jrpdHalfScreenActive = false;
+    jrpdHalfScreenSnapshot = null;
+    const select = document.getElementById("jrpd-font-size-select");
+    if (select) select.disabled = false;
+    jrpdRefreshHalfScreenButton(btn);
+    jrpdRepositionSongsPanelIfOpen();
+    showToast("Panel restored to previous size, position and font", "#2e7d32");
+}
+
+/**
  * Collect the current panel content as text lines ("ts song" per row).
  * Shared by the full-copy and chunked-copy buttons.
  * @returns {string[]} Lines in results.txt format
@@ -1177,6 +1301,15 @@ function createResultsPanel() {
     updateAutoExpandToggleButton(autoToggleBtn);
     controlsGroup.appendChild(autoToggleBtn);
 
+    // Half-screen toggle — temporarily pins the panel to the right half at font 20.
+    const halfScreenBtn = document.createElement("button");
+    halfScreenBtn.id = "jrpd-halfscreen-btn";
+    halfScreenBtn.className = "jrpd-halfscreen-btn";
+    halfScreenBtn.onclick = jrpdToggleHalfScreen;
+    halfScreenBtn.style.cssText = "padding: 2px 6px; background: #0f3460; color: #eee; border: 1px solid #444; border-radius: 3px; cursor: pointer; font-size: 13px;";
+    jrpdRefreshHalfScreenButton(halfScreenBtn);
+    controlsGroup.appendChild(halfScreenBtn);
+
     // Start button (visible only while the JRPD server is offline)
     const startBtn = document.createElement("button");
     startBtn.id = "jrpd-start-btn";
@@ -1194,6 +1327,7 @@ function createResultsPanel() {
 
     // Font size dropdown
     const fontSelect = document.createElement("select");
+    fontSelect.id = "jrpd-font-size-select";
     fontSelect.title = "Font size";
     fontSelect.style.cssText = "padding: 1px 2px; background: #0f3460; color: #eee; border: 1px solid #444; border-radius: 3px; font-size: 11px; cursor: pointer;";
     [8, 9, 10, 11, 12, 13, 14, 15, 16, 18, 20, 22, 24].forEach(sz => {
@@ -1203,20 +1337,7 @@ function createResultsPanel() {
         if (sz === reviewFontSize) opt.selected = true;
         fontSelect.appendChild(opt);
     });
-    fontSelect.onchange = () => {
-        reviewFontSize = parseInt(fontSelect.value, 10);
-        const list = document.getElementById("jrpd-results-list");
-        if (list) {
-            list.style.fontSize = reviewFontSize + "px";
-            // Rows carry their own inline font-size (set at creation time),
-            // so the container change alone has no visible effect.
-            // Propagate to all existing rows.
-            list.querySelectorAll("[data-result-row]").forEach(row => {
-                row.style.fontSize = reviewFontSize + "px";
-            });
-        }
-        savePanelPrefs({ fontSize: reviewFontSize });
-    };
+    fontSelect.onchange = () => jrpdSetReviewFontSize(fontSelect.value, true);
     secondaryControls.appendChild(fontSelect);
     
     const copyBtn = document.createElement("button");
@@ -1292,7 +1413,7 @@ function createResultsPanel() {
     doneBtn.title = "Save panel position and hide";
     doneBtn.style.cssText = "padding: 2px 8px; background: #2e7d32; color: white; border: none; border-radius: 3px; cursor: pointer; font-size: 11px; font-weight: bold;";
     doneBtn.onclick = () => {
-        savePanelPrefs({ 
+        jrpdSavePanelGeometry({ 
             width: panel.offsetWidth, 
             height: jrpdPanelPersistHeight(panel),
             left: panel.offsetLeft, 
@@ -1320,7 +1441,7 @@ function createResultsPanel() {
     quitBtn.onclick = () => {
         if (!confirm("Quit session and delete the local audio file?\n(results.txt, progress.json are kept)")) return;
         // Save panel position, then the same teardown as Done: disarm gap loops.
-        savePanelPrefs({
+        jrpdSavePanelGeometry({
             width: panel.offsetWidth,
             height: jrpdPanelPersistHeight(panel),
             left: panel.offsetLeft,
@@ -1390,7 +1511,7 @@ function createResultsPanel() {
         if (isDragging) {
             isDragging = false;
             header.style.cursor = "grab";
-            savePanelPrefs({ left: panel.offsetLeft, top: panel.offsetTop });
+            jrpdSavePanelGeometry({ left: panel.offsetLeft, top: panel.offsetTop });
         }
     });
 
@@ -1400,13 +1521,14 @@ function createResultsPanel() {
         new ResizeObserver(() => {
             // A collapsed panel changes height only because of the collapse;
             // don't let that compact height become the saved normal height.
-            if (resultsPanelCollapsed) return;
+            // Half-screen geometry is temporary and likewise never saved.
+            if (jrpdHalfScreenActive || resultsPanelCollapsed) return;
             if (resizeTimer) clearTimeout(resizeTimer);
             resizeTimer = setTimeout(() => {
-                if (resultsPanelCollapsed) return;
+                if (jrpdHalfScreenActive || resultsPanelCollapsed) return;
                 const w = panel.offsetWidth;
                 const h = jrpdPanelPersistHeight(panel);
-                if (w > 0 && h > 0) savePanelPrefs({ width: w, height: h });
+                if (w > 0 && h > 0) jrpdSavePanelGeometry({ width: w, height: h });
             }, 500);
         }).observe(panel);
     }
@@ -1458,7 +1580,7 @@ function createResultsPanel() {
             jrpdEnableDirectionalResize(panel, {
                 minWidth: 280,
                 minHeight: 200,
-                onResizeEnd: (r) => savePanelPrefs({
+                onResizeEnd: (r) => jrpdSavePanelGeometry({
                     width: r.width,
                     height: resultsPanelCollapsed ? jrpdPanelPersistHeight(panel) : r.height,
                     left: r.left,
