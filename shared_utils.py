@@ -3,8 +3,8 @@ import logging
 
 logger = logging.getLogger("JRPD")
 
-# Duration of each sliding window in seconds (10 seconds)
-WINDOW_DURATION = 10.0
+# Duration of each sliding window in seconds (12 seconds)
+WINDOW_DURATION = 12.0
 
 # Minimum number of windows to generate (ensures at least 2 windows for coverage)
 MIN_WINDOWS = 2
@@ -126,72 +126,4 @@ def get_optimal_sliding_windows(gap_size: float) -> list:
         return [(0.0, float(min(gap_size, WINDOW_DURATION)))]
     except Exception as e:
         logger.error(f"Unexpected error calculating sliding windows for gap {gap_size}: {e}")
-        return [(0.0, float(min(gap_size, WINDOW_DURATION)))]
-
-
-def get_local_matching_windows(gap_size: float) -> list:
-    """
-    Returns high-density 5s windows with 50% overlap (2.5s step).
-
-    Args:
-        gap_size: Duration of the unidentified segment in seconds
-
-    Returns:
-        List of (start_offset, duration) tuples
-    """
-    local_duration = 5.0
-    local_step = 2.5
-
-    try:
-        if gap_size <= local_duration:
-            return [(0.0, float(round(gap_size, 3)))]
-
-        windows = []
-        current = 0.0
-        while current + local_duration <= gap_size:
-            windows.append((round(current, 3), local_duration))
-            current += local_step
-
-        last_start = max(0.0, gap_size - local_duration)
-        if not windows or last_start > windows[-1][0] + 0.1:
-            windows.append((round(last_start, 3), local_duration))
-
-        return windows
-    except (ValueError, TypeError, OverflowError) as e:
-        logger.error(f"Error calculating local matching windows for gap {gap_size}: {e}")
-        return [(0.0, float(min(gap_size, local_duration)))]
-    except Exception as e:
-        logger.error(f"Unexpected error calculating local matching windows for gap {gap_size}: {e}")
-        return [(0.0, float(min(gap_size, local_duration)))]
-
-
-def get_linear_sliding_windows(gap_size: float) -> list:
-    """
-    Returns windows in strict linear order (Offset 0, 1, 2...).
-
-    Args:
-        gap_size: Duration of the unidentified segment in seconds
-
-    Returns:
-        List of (start_offset, duration) tuples
-    """
-    windows = []
-
-    try:
-        if gap_size <= WINDOW_DURATION:
-            windows.append((0.0, float(round(gap_size, 3))))
-        else:
-            n = max(2, min(20, math.ceil(gap_size / 7)))
-            step = (gap_size - WINDOW_DURATION) / (n - 1) if n > 1 else 0
-
-            for i in range(n):
-                start_offset = i * step
-                windows.append((round(start_offset, 3), float(WINDOW_DURATION)))
-
-        return windows
-    except (ValueError, TypeError, OverflowError) as e:
-        logger.error(f"Error calculating linear sliding windows for gap {gap_size}: {e}")
-        return [(0.0, float(min(gap_size, WINDOW_DURATION)))]
-    except Exception as e:
-        logger.error(f"Unexpected error calculating linear sliding windows for gap {gap_size}: {e}")
         return [(0.0, float(min(gap_size, WINDOW_DURATION)))]
