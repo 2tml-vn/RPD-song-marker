@@ -16,9 +16,10 @@ logger = logging.getLogger("JRPD")
 BILI_RESULTS_NAME = "bilibili_results.txt"
 BILI_EMPTY_MARKER = "-"
 MIN_SPACING = 10.0
-MAX_EARLY_SHIFT = 5.0
+MAX_EARLY_SHIFT = 0  # Never rewind a detected timestamp to manufacture spacing.
 EARLY_OVERRIDE_END = 10.0
 START_LINE = "00:00 start"
+CHAPTER_ISSUES_HEADER = "Chapter timing issues:"
 
 
 def format_bilibili_timestamp(total_seconds) -> str:
@@ -38,12 +39,13 @@ def format_bilibili_timestamp(total_seconds) -> str:
 
 
 def adjusted_timestamps(keys, duration=0.0) -> list:
-    """Return [(original_ts, adjusted_ts), ...] after the spacing rules.
+    """Return [(original_ts, adjusted_ts), ...] for the derived chapter rows.
 
-    A mark in 0:00-0:09 becomes 0:00 (overrides the 5s cap); only the first
-    such mark is kept. Other marks may only move earlier, at most 5s each,
-    cascading backwards until neighbours are >=10s apart. The last mark must
-    also leave >=10s before the end of the video.
+    A mark in 0:00-0:09 becomes 0:00; only the first such mark is kept so the
+    file never carries duplicate 00:00 rows. Every other timestamp is kept
+    exactly as detected: MAX_EARLY_SHIFT is 0, so no mark is ever rewound to
+    manufacture >=10s spacing. Chapter-rule violations are reported separately
+    by :func:`chapter_issues` instead.
     """
     rows = []
     seen_zero = False
@@ -57,21 +59,40 @@ def adjusted_timestamps(keys, duration=0.0) -> list:
         else:
             rows.append([ts, sec])
 
-    if rows and duration > 0:
-        last = rows[-1]
-        deficit = MIN_SPACING - (duration - last[1])
-        if deficit > 0:
-            last[1] = max(0.0, last[1] - min(deficit, MAX_EARLY_SHIFT))
-
-    for i in range(len(rows) - 1, 0, -1):
-        prev, cur = rows[i - 1], rows[i]
-        gap = cur[1] - prev[1]
-        if gap < MIN_SPACING:
-            shift = min(MIN_SPACING - gap, MAX_EARLY_SHIFT)
-            prev[1] = max(0.0, prev[1] - shift)
-
     return [(original, format_bilibili_timestamp(adjusted))
             for original, adjusted in rows]
+
+
+def chapter_issues(mapping, duration=0.0) -> list:
+    """Return report lines for YouTube chapter-rule violations.
+
+    Chapters need a 00:00 start, >=10s between consecutive marks and >=10s
+    between the last mark and the end of the video. Timestamps are never
+    shifted, so violations are listed instead of being silently changed.
+    Lines start with GAP/END (never a timestamp) so parsers cannot mistake
+    them for result rows.
+    """
+    times = []
+    for _original, ts in mapping:
+        try:
+            sec = shared_utils.parse_ts(ts)
+        except (ValueError, TypeError, OverflowError):
+            continue
+        times.append((sec, ts))
+
+    issues = []
+    for (sec, ts), (next_sec, next_ts) in zip(times, times[1:]):
+        gap = next_sec - sec
+        if 0 <= gap < MIN_SPACING:
+            issues.append(f"GAP {ts} -> {next_ts} ({gap:g}s)")
+
+    if times and duration > 0:
+        end_gap = duration - times[-1][0]
+        if end_gap < MIN_SPACING:
+            detail = (f"{end_gap:g}s before end" if end_gap >= 0
+                      else f"{-end_gap:g}s after end")
+            issues.append(f"END {times[-1][1]} ({detail})")
+    return issues
 
 
 def format_bilibili_rows(results, flagged_ts, mapping) -> list:
@@ -91,12 +112,21 @@ def format_bilibili_rows(results, flagged_ts, mapping) -> list:
 
 
 def derive_bilibili_text(results, flagged_ts, meta, duration=0.0) -> str:
-    """Build the complete derived file text (source block + adjusted rows)."""
+    """Build the complete derived file text (source block + adjusted rows).
+
+    Any chapter-rule violation is appended as a report block so the reader can
+    see that the timestamps cannot be pasted as valid YouTube chapters as-is.
+    """
     if not meta:
         return ""
     mapping = adjusted_timestamps(results.keys(), duration)
     header = audio_utils.format_bilibili_source_footer(meta)
-    return header + "".join(format_bilibili_rows(results, flagged_ts, mapping))
+    text = header + "".join(format_bilibili_rows(results, flagged_ts, mapping))
+    issues = chapter_issues(mapping, duration)
+    if issues:
+        text += f"\n{CHAPTER_ISSUES_HEADER}\n" + "".join(
+            f"{issue}\n" for issue in issues)
+    return text
 
 
 def write_bilibili_results(results_path, video_id, results, flagged_ts,

@@ -85,32 +85,54 @@ def test_exact_ten_seconds_is_fine():
         ]
 
 
-def test_mark_moves_earlier_only_up_to_five_seconds():
-    # A 7s gap needs a 3s rewind, so it is fully fixable.
-    assert bili_results.adjusted_timestamps(
-        ["0:41", "0:48"], 120.0) == [
-            ("0:41", "00:38"), ("0:48", "00:48"),
-        ]
-    # A 6s gap needs a 4s rewind, which is within the 5s cap.
-    assert bili_results.adjusted_timestamps(
-        ["0:41", "0:47"], 120.0) == [
-            ("0:41", "00:37"), ("0:47", "00:47"),
-        ]
+def test_short_gaps_are_reported_not_rewound():
+    # MAX_EARLY_SHIFT is 0: a 7s gap stays a 7s gap and is reported.
+    mapping = bili_results.adjusted_timestamps(["0:41", "0:48"], 120.0)
+    assert mapping == [("0:41", "00:41"), ("0:48", "00:48")]
+    assert bili_results.chapter_issues(mapping, 120.0) == [
+        "GAP 00:41 -> 00:48 (7s)",
+    ]
+    mapping = bili_results.adjusted_timestamps(["0:41", "0:47"], 120.0)
+    assert mapping == [("0:41", "00:41"), ("0:47", "00:47")]
+    assert bili_results.chapter_issues(mapping, 120.0) == [
+        "GAP 00:41 -> 00:47 (6s)",
+    ]
 
 
-def test_cascade_shifts_earlier_marks_too():
-    assert bili_results.adjusted_timestamps(
-        ["1:00", "1:19", "1:28", "1:36"], 120.0) == [
-            ("1:00", "01:00"), ("1:19", "01:16"),
-            ("1:28", "01:26"), ("1:36", "01:36"),
-        ]
+def test_unchanged_times_with_multiple_short_gaps():
+    mapping = bili_results.adjusted_timestamps(
+        ["1:00", "1:19", "1:28", "1:36"], 120.0)
+    assert mapping == [
+        ("1:00", "01:00"), ("1:19", "01:19"),
+        ("1:28", "01:28"), ("1:36", "01:36"),
+    ]
+    assert bili_results.chapter_issues(mapping, 120.0) == [
+        "GAP 01:19 -> 01:28 (9s)",
+        "GAP 01:28 -> 01:36 (8s)",
+    ]
 
 
-def test_last_mark_leaves_ten_seconds_before_video_end():
-    assert bili_results.adjusted_timestamps(
-        ["0:00", "1:53"], 120.0) == [
-            ("0:00", "00:00"), ("1:53", "01:50"),
-        ]
+def test_last_mark_too_close_to_end_is_reported():
+    mapping = bili_results.adjusted_timestamps(["0:00", "1:53"], 120.0)
+    assert mapping == [("0:00", "00:00"), ("1:53", "01:53")]
+    assert bili_results.chapter_issues(mapping, 120.0) == [
+        "END 01:53 (7s before end)",
+    ]
+
+
+def test_no_report_when_chapter_rules_hold():
+    mapping = bili_results.adjusted_timestamps(["0:00", "0:20"], 120.0)
+    assert mapping == [("0:00", "00:00"), ("0:20", "00:20")]
+    assert bili_results.chapter_issues(mapping, 120.0) == []
+
+
+def test_derived_file_always_starts_with_zero_zero():
+    text = bili_results.derive_bilibili_text(
+        {"0:05": "Song"}, set(), META, 120.0)
+    assert text == HEADER + "00:00 Song\n"
+    text = bili_results.derive_bilibili_text(
+        {"0:20": "Song"}, set(), META, 120.0)
+    assert text == HEADER + "00:00 start\n00:20 Song\n"
 
 
 def test_derived_rows_use_dash_and_keep_flags():
@@ -131,8 +153,10 @@ def test_raw_results_stay_untouched(bili_session):
     assert result["ok"]
     assert (bili_session / "results.txt").read_text(encoding="utf-8") == raw
     derived = (bili_session / "bilibili_results.txt").read_text(encoding="utf-8")
-    assert derived == HEADER + "00:00 start\n00:38 -\n00:48 Song - Artist\n"
-    assert "Short gaps" not in derived
+    assert derived == (
+        HEADER + "00:00 start\n00:41 -\n00:48 Song - Artist\n"
+        "\nChapter timing issues:\nGAP 00:41 -> 00:48 (7s)\n")
+    assert "Chapter timing issues" in derived
 
 
 def test_panel_clear_writes_blank_raw_and_dash_in_derived(bili_session):
