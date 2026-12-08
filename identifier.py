@@ -14,6 +14,7 @@ import aha_api
 import ncm_api
 from config import ACR_CONFIG, AHA_CONFIG, NCM_CONFIG
 from song_resolver import resolve_song_name
+from shazam_client import ShazamRateLimitedError, call_shazam
 import shared_utils
 
 logger = logging.getLogger("JRPD")
@@ -115,8 +116,10 @@ async def _recognize_shazam_snippet(
         logger.debug(" [Shazam] Extracted file size: %d bytes", file_size)
 
     try:
-        # Recognize with Shazam (let shazamio handle retries via aiohttp_retry)
-        out = await shazam.recognize(str(snippet_path))
+        # Recognize with Shazam. Retries and total time are bounded by
+        # shazam_client; a 429 propagates as ShazamRateLimitedError so the
+        # caller can skip the remaining windows instead of retrying into it.
+        out = await call_shazam("recognize", shazam.recognize(str(snippet_path)))
 
         if out and 'track' in out:
             track = out['track']
@@ -156,6 +159,9 @@ async def _recognize_shazam_snippet(
     except KeyError as e:
         logger.debug(" [Shazam] Missing key in response: %s", e)
         return None
+    except ShazamRateLimitedError:
+        # Caller stops this phase and falls through to the next engine.
+        raise
     except Exception as e:
         error_type = type(e).__name__
         error_str = str(e)
@@ -572,6 +578,7 @@ async def identify_song(
     logger.info("[IDENTIFY] Phase 1: Shazam Identification")
 
     shazam_raw: list = []
+    shazam_rate_limited = False
     for i, (offset, d) in enumerate(sliding_windows):
         logger.info(" [Shazam] Window %d/%d: extract @ %.1fs (offset +%.1fs, dur %.1fs)", i+1, len(sliding_windows), current_sec + offset, offset, d)
 
@@ -587,6 +594,16 @@ async def identify_song(
                 return result
             else:
                 logger.debug(" [Shazam] No match on window %d", i+1)
+        except ShazamRateLimitedError as e:
+            # HTTP 429: stop immediately instead of retrying for ~12 min per
+            # window. Report the phase as blocked so re-identify won't re-ask
+            # Shazam, and let NCM/AHA/ACRCloud answer this row.
+            shazam_rate_limited = True
+            logger.warning(
+                " [Shazam] %s — skipping remaining %d window(s), falling to NCM",
+                e, len(sliding_windows) - i - 1,
+            )
+            break
         finally:
             # Cleanup temp file
             if temp_name.exists():
@@ -597,7 +614,8 @@ async def identify_song(
 
     # Shazam ran every window without a DB match — cache that definitive
     # "no match" (including any raw hints) so re-identify won't re-ask it.
-    _report("shazam", shazam_raw)
+    # A 429 is a blocked phase rather than a definitive no-match.
+    _report("shazam", shazam_raw, blocked="rate_limited" if shazam_rate_limited else None)
 
     # Phase 2: NetEase Cloud Music (ncmrecognize CLI, local fingerprint)
     ncm_raw: list = []

@@ -6,6 +6,7 @@ import json
 import logging
 from typing import Optional, Any
 from audio_utils import format_display_name
+from shazam_client import ShazamRateLimitedError, call_shazam
 from song_db import (
     SONG_OVERRIDES,
     lookup_song_override, auto_register_song,
@@ -112,7 +113,9 @@ async def resolve_song_name(title_clean, artist, track_id=None, shazam_en=None, 
             elif track_id and shazam_en:
                 logger.debug("[RESOLVE] [3-OVERRIDE] No stored intl, trying Shazam EN API (track_id=%s)", track_id)
                 try:
-                    en_data = await shazam_en.track_about(int(track_id))
+                    en_data = await call_shazam(
+                        "track_about", shazam_en.track_about(int(track_id))
+                    )
                     en_title = extract_en_title(en_data)
                     logger.debug("[RESOLVE] [3-OVERRIDE] Shazam EN returned: '%s'", en_title)
                     if en_title and en_title.lower() != ori_song.lower():
@@ -124,6 +127,8 @@ async def resolve_song_name(title_clean, artist, track_id=None, shazam_en=None, 
                             int_song = None
                     else:
                         logger.debug("[RESOLVE] [3-OVERRIDE] Shazam EN title matches original or is empty, skipping")
+                except ShazamRateLimitedError as e:
+                    logger.warning("[RESOLVE] Shazam EN rate-limited; keeping local intl: %s", e)
                 except Exception as e:
                     logger.debug("[RESOLVE] [3-OVERRIDE] Shazam EN API failed: %s", e)
             elif en_hint and en_hint.lower() != ori_song.lower():
@@ -150,11 +155,15 @@ async def resolve_song_name(title_clean, artist, track_id=None, shazam_en=None, 
         en_name = None
         if track_id and shazam_en:
             try:
-                en_data = await shazam_en.track_about(int(track_id))
+                en_data = await call_shazam(
+                    "track_about", shazam_en.track_about(int(track_id))
+                )
                 en_title = extract_en_title(en_data)
                 logger.debug("[RESOLVE] No override. Shazam EN returned: '%s'", en_title)
                 if en_title and en_title.lower() != title_clean.lower():
                     en_name = en_title
+            except ShazamRateLimitedError as e:
+                logger.warning("[RESOLVE] Shazam EN rate-limited; using local name: %s", e)
             except Exception as e:
                 logger.debug("[RESOLVE] No override. Shazam EN API failed: %s", e)
 

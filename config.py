@@ -53,6 +53,17 @@ AHA_CONFIG = {
     'retry_base_wait': _env_float('AHA_RETRY_BASE_WAIT', 0.5),
 }
 
+# --- Shazam Configuration ---
+# ShazamIO's default HTTP client retries 20 times with backoff capped at 60 s:
+# one HTTP 429 turns into ~12 minutes of silent sleeping per recognize() call.
+# Bound both the retry ladder and the total budget of a single call, and let
+# callers treat 429 as a stop signal instead of retrying into the throttle.
+SHAZAM_CONFIG = {
+    'timeout': _env_float('SHAZAM_TIMEOUT', 15.0),
+    'retry_attempts': _env_int('SHAZAM_RETRY_ATTEMPTS', 3),
+    'retry_max_wait': _env_float('SHAZAM_RETRY_MAX_WAIT', 2.0),
+}
+
 # --- Display Format ---
 # Variables: {ori_song}, {int_song}, {info}, {ori_artist}, {int_artist}
 # Sections in [...] are optional: only included if all variables inside have values.

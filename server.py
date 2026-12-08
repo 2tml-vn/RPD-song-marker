@@ -1505,7 +1505,7 @@ async def _run_identify_all_job(job_id: str, ts: str, prep: Dict[str, Any]) -> N
             pass
 
     try:
-        from shazamio import Shazam
+        from shazam_client import ShazamRateLimitedError, create_shazam_client
         from identifier import (
             _extract_audio_segment,
             _recognize_shazam_snippet,
@@ -1536,8 +1536,8 @@ async def _run_identify_all_job(job_id: str, ts: str, prep: Dict[str, Any]) -> N
         snippets_dir = Path(state.snippets_dir) if state.snippets_dir else audio_path.parent / "snippets"
         snippets_dir.mkdir(parents=True, exist_ok=True)
 
-        shazam = Shazam(language='ja-JP', endpoint_country='JP')
-        shazam_en = Shazam(language='en-US', endpoint_country='US')
+        shazam = create_shazam_client(language='ja-JP', endpoint_country='JP')
+        shazam_en = create_shazam_client(language='en-US', endpoint_country='US')
         sliding_windows = shared_utils.get_optimal_sliding_windows(gap)
         job["total"] = len(sliding_windows)
         logger.info(f"[IDENTIFY_ALL] {ts} (start={current_sec:.1f}s gap={gap:.1f}s windows={len(sliding_windows)})")
@@ -1561,6 +1561,9 @@ async def _run_identify_all_job(job_id: str, ts: str, prep: Dict[str, Any]) -> N
         # ACR in-process quota stop-flag: true once code 3003 was confirmed
         # anywhere in this process (auto path or this sweep).
         acr_quota_exhausted = acrcloud.quota_exhausted()
+        # Set the first time Shazam answers 429. Stops re-asking it in the
+        # remaining windows of this sweep (like AHA's cooldown).
+        shazam_rate_limited = False
 
         shazam_raw: list = []
         ncm_raw: list = []
@@ -1574,6 +1577,8 @@ async def _run_identify_all_job(job_id: str, ts: str, prep: Dict[str, Any]) -> N
             if found[label]:
                 return True
             if label not in query_engines:  # served from cache
+                return True
+            if label == "shazam" and shazam_rate_limited:
                 return True
             if label == "ncm" and (not ncm_enabled or ncm_cooling):
                 return True
@@ -1608,6 +1613,10 @@ async def _run_identify_all_job(job_id: str, ts: str, prep: Dict[str, Any]) -> N
                         return {"status": "matched", "window": cached.get("window")}
                     return {"status": "no-match"}
                 return {"status": "waiting"}
+            def _shazam_slot():
+                if shazam_rate_limited:
+                    return {"status": "rate_limited"}
+                return _carried("shazam")
             def _ncm_slot():
                 if not ncm_enabled:
                     return {"status": "disabled"}
@@ -1625,7 +1634,7 @@ async def _run_identify_all_job(job_id: str, ts: str, prep: Dict[str, Any]) -> N
                     return {"status": "quota_exceeded"}
                 return _carried("acrcloud")
             job["engines"] = {
-                "shazam": _carried("shazam"),
+                "shazam": _shazam_slot(),
                 "ncm": _ncm_slot(),
                 "aha": _aha_slot(),
                 "acrcloud": _acr_slot(),
@@ -1640,7 +1649,7 @@ async def _run_identify_all_job(job_id: str, ts: str, prep: Dict[str, Any]) -> N
 
                 job["stage"] = "querying"
                 tasks = {}
-                if "shazam" in query_engines and not found["shazam"]:
+                if "shazam" in query_engines and not found["shazam"] and not shazam_rate_limited:
                     fut = asyncio.ensure_future(_recognize_shazam_snippet(shazam, shazam_en, temp_name, collect_raw=shazam_raw))
                     tasks[fut] = "shazam"
                     job["engines"]["shazam"] = {"status": "running"}
@@ -1683,6 +1692,16 @@ async def _run_identify_all_job(job_id: str, ts: str, prep: Dict[str, Any]) -> N
                             job["engines"][label] = {"status": "cooldown"}
                             logger.warning(
                                 f"[IDENTIFY_ALL] {ts} NetEase throttled ({e.reason}) — skipping remaining NetEase windows"
+                            )
+                            continue
+                        except ShazamRateLimitedError as e:
+                            # Shazam answered 429. Don't retry into the
+                            # throttle in the remaining windows: let the
+                            # other engines answer this sweep instead.
+                            shazam_rate_limited = True
+                            job["engines"][label] = {"status": "rate_limited"}
+                            logger.warning(
+                                f"[IDENTIFY_ALL] {ts} Shazam rate-limited ({e}) — skipping remaining Shazam windows this sweep"
                             )
                             continue
                         except AhaRateLimitedError as e:
@@ -1732,7 +1751,10 @@ async def _run_identify_all_job(job_id: str, ts: str, prep: Dict[str, Any]) -> N
             job["windows_done"] = i + 1
 
         fresh = {
-            "shazam": _summarize_identify_source(shazam_raw, found["shazam"], found_window["shazam"]),
+            "shazam": _summarize_identify_source(
+                shazam_raw, found["shazam"], found_window["shazam"],
+                blocked="rate_limited" if shazam_rate_limited else None,
+            ),
             "ncm": _summarize_identify_source(
                 ncm_raw, found["ncm"], found_window["ncm"],
                 disabled=not ncm_enabled,
@@ -1754,6 +1776,7 @@ async def _run_identify_all_job(job_id: str, ts: str, prep: Dict[str, Any]) -> N
         _, job["remaining_engines"] = cached_ident_results(ts, gap)
         logger.info(
             f"[IDENTIFY_ALL] {ts} done: shazam={found['shazam']!r} ncm={found['ncm']!r} aha={found['aha']!r} acrcloud={found['acrcloud']!r}"
+            + (f" (shazam rate-limited)" if shazam_rate_limited else "")
             + (f" (ncm cooling)" if ncm_cooling else "")
             + (f" (aha rate-limited)" if aha_rate_limited else "")
             + (f" (acr quota-exceeded)" if acr_quota_exhausted else "")

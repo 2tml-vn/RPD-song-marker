@@ -44,3 +44,4 @@ Thumbs.db
 /__pycache__
 /state
 songs.json
+test_shazam_client.py

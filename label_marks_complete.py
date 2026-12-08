@@ -31,7 +31,7 @@ if sys.platform == "win32":
     sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding='utf-8', line_buffering=True)
     sys.stderr = io.TextIOWrapper(sys.stderr.buffer, encoding='utf-8', line_buffering=True)
 
-from shazamio import Shazam
+from shazam_client import create_shazam_client
 
 # Import our modules
 from config import PORT, RUNS_DIR, runtime
@@ -133,8 +133,8 @@ async def main():
     logger.info(f"Files stored in: {video_dir}")
     logger.info(f"Server listening on port {PORT}. YOU CAN START MARKING NOW.")
 
-    shazam = Shazam(language='ja-JP', endpoint_country='JP')
-    shazam_en = Shazam(language='en-US', endpoint_country='US')
+    shazam = create_shazam_client(language='ja-JP', endpoint_country='JP')
+    shazam_en = create_shazam_client(language='en-US', endpoint_country='US')
     audio_path = ensure_audio(runtime.VIDEO_ID, video_dir)
     if not audio_path:
         logger.error("Failed to download/locate audio file. Exiting.")
