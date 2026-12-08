@@ -9,13 +9,6 @@ WINDOW_DURATION = 12.0
 # Minimum number of windows to generate (ensures at least 2 windows for coverage)
 MIN_WINDOWS = 2
 
-# Maximum number of windows to generate (limits computation for large gaps)
-MAX_WINDOWS = 10
-
-# Divisor for calculating window count (gap_size / 7 determines base window count)
-WINDOW_DIVISOR = 7
-
-
 def parse_ts(ts):
     """
     Parse a timestamp string into seconds.
@@ -82,7 +75,10 @@ def get_optimal_sliding_windows(gap_size: float) -> list:
     Order: Starts at ~10% of total windows, goes to the end, then back to the start.
 
     Strategy:
-    1. Generate evenly-spaced windows across the gap
+    1. Generate evenly-spaced windows that cover the whole gap: one window
+       per WINDOW_DURATION (rounded up), so neighbours overlap only by the
+       minimum full coverage requires, and by nothing when the gap is an
+       exact multiple of WINDOW_DURATION
     2. Prioritize windows starting at 10% through the gap
     3. Fall back to earlier windows if initial attempts fail
 
@@ -98,8 +94,16 @@ def get_optimal_sliding_windows(gap_size: float) -> list:
         if gap_size <= WINDOW_DURATION:
             windows.append((0.0, float(round(gap_size, 3))))
         else:
-            # Clamp window count between MIN_WINDOWS (2) and MAX_WINDOWS (10)
-            n = max(MIN_WINDOWS, min(MAX_WINDOWS, math.ceil(gap_size / WINDOW_DIVISOR)))
+            # One window per WINDOW_DURATION of gap, rounded up so the tail of
+            # the gap is covered and no part of it is left unsampled. There is
+            # no upper cap: the count grows with the gap.
+            n = max(MIN_WINDOWS, math.ceil(gap_size / WINDOW_DURATION))
+
+            # Spread them from 0 to the end of the gap. With ceil(gap / dur)
+            # windows the spacing is at most WINDOW_DURATION, so neighbours
+            # overlap only by the leftover (WINDOW_DURATION * n - gap, shared
+            # between neighbours): zero when the gap is an exact multiple of
+            # WINDOW_DURATION.
             step = (gap_size - WINDOW_DURATION) / (n - 1) if n > 1 else 0
 
             for i in range(n):
