@@ -19,6 +19,15 @@ let jrpdAutoExpandMutedVid = null;       // per-video mute of auto-expand
 let jrpdHalfScreenActive = false;
 let jrpdHalfScreenSnapshot = null;
 
+// ---- Playback speed controls (main panel) ----
+// The override is session-only: forcing 1.0× remembers the rate at the moment
+// of the click, and the next toggle restores it. Stepping with +/− cancels it.
+const JRPD_SPEED_MIN = 0.25;
+const JRPD_SPEED_MAX = 4.0;
+const JRPD_SPEED_STEP = 0.25;
+let jrpdSpeedRestoreRate = null; // saved rate while forced to 1.0×; null = no override
+let jrpdSpeedVideoRef = null;    // video element the ratechange listener is bound to
+
 // ---- Server URL helpers (YouTube loopback vs Bilibili LAN) ----
 function getReviewServerUrl() {
     if (typeof jrpdGetServerBase === "function") return jrpdGetServerBase();
@@ -777,6 +786,66 @@ function jrpdGetReviewVideo() {
     return document.querySelector('video.html5-main-video') || document.querySelector('video');
 }
 
+/**
+ * Sync the speed strip with the current video rate. Also (re)binds the
+ * ratechange listener when the page swaps the video element, and clears a
+ * stale override when moving to a different video. Safe before panel creation.
+ */
+function jrpdRefreshSpeedControls() {
+    const video = jrpdGetReviewVideo();
+    if (!video) return;
+
+    if (jrpdSpeedVideoRef !== video) {
+        jrpdSpeedVideoRef = video;
+        jrpdSpeedRestoreRate = null;
+        video.addEventListener("ratechange", jrpdRefreshSpeedControls);
+    }
+
+    const display = document.getElementById("jrpd-speed-display");
+    if (display) display.textContent = Number(video.playbackRate).toFixed(2) + "×";
+
+    const toggle = document.getElementById("jrpd-speed-reset-btn");
+    if (toggle) {
+        const active = jrpdSpeedRestoreRate !== null;
+        toggle.style.background = active ? "#ef6c00" : "#0f3460";
+        toggle.title = active
+            ? `Restore ${Number(jrpdSpeedRestoreRate).toFixed(2)}× (click to leave 1.0×)`
+            : "Force playback speed to 1.0× (click again to restore previous speed)";
+    }
+}
+
+/** Force 1.0×, or restore the rate saved when the override was armed. */
+function jrpdToggleSpeedOne() {
+    const video = jrpdGetReviewVideo();
+    if (!video) {
+        showToast("No video found on this page", "#f44336");
+        return;
+    }
+    if (jrpdSpeedRestoreRate !== null) {
+        const saved = jrpdSpeedRestoreRate;
+        jrpdSpeedRestoreRate = null;
+        video.playbackRate = saved;
+    } else {
+        jrpdSpeedRestoreRate = video.playbackRate;
+        video.playbackRate = 1.0;
+    }
+    jrpdRefreshSpeedControls();
+}
+
+/** Step speed by ±0.25 (clamped to 0.25–4.0); cancels a pending 1.0× override. */
+function jrpdStepSpeed(delta) {
+    const video = jrpdGetReviewVideo();
+    if (!video) {
+        showToast("No video found on this page", "#f44336");
+        return;
+    }
+    let next = Math.round((video.playbackRate + delta) * 100) / 100;
+    next = Math.max(JRPD_SPEED_MIN, Math.min(JRPD_SPEED_MAX, next));
+    jrpdSpeedRestoreRate = null;
+    video.playbackRate = next;
+    jrpdRefreshSpeedControls();
+}
+
 /** Freeze the video while the result-row edit modal is open. */
 function jrpdPauseVideoForEdit() {
     if (jrpdEditPlayback.active) return;
@@ -1490,6 +1559,38 @@ function createResultsPanel() {
     actionBar.appendChild(mkActionBtn("FINISH",
         "#6200ea", () => { if (typeof doFinish === "function") doFinish(); }));
     panel.appendChild(actionBar);
+
+    // Playback speed strip — stays visible when the panel is collapsed, just
+    // like the action bar above it.
+    const speedBar = document.createElement("div");
+    speedBar.className = "jrpd-speed-bar";
+    speedBar.style.cssText = "display: flex; gap: 6px; padding: 6px 10px; border-bottom: 1px solid #333; background: #111a30; align-items: center; flex-shrink: 0;";
+
+    const mkSpeedBtn = (id, text, title, onClick) => {
+        const btn = document.createElement("button");
+        btn.id = id;
+        btn.textContent = text;
+        btn.title = title;
+        btn.style.cssText = "padding: 2px 8px; background: #0f3460; color: #eee; border: 1px solid #444; border-radius: 3px; cursor: pointer; font-size: 11px; font-weight: bold;";
+        btn.onclick = () => onClick();
+        return btn;
+    };
+
+    const speedDisplay = document.createElement("span");
+    speedDisplay.id = "jrpd-speed-display";
+    speedDisplay.title = "Current playback speed";
+    speedDisplay.style.cssText = "min-width: 48px; text-align: center; font-family: monospace; font-size: 12px; color: #82b1ff;";
+    speedBar.appendChild(speedDisplay);
+
+    speedBar.appendChild(mkSpeedBtn("jrpd-speed-reset-btn", "1.0×",
+        "Force playback speed to 1.0× (click again to restore previous speed)",
+        jrpdToggleSpeedOne));
+    speedBar.appendChild(mkSpeedBtn("jrpd-speed-down-btn", "−",
+        "Decrease speed by 0.25×", () => jrpdStepSpeed(-JRPD_SPEED_STEP)));
+    speedBar.appendChild(mkSpeedBtn("jrpd-speed-up-btn", "+",
+        "Increase speed by 0.25×", () => jrpdStepSpeed(JRPD_SPEED_STEP)));
+    panel.appendChild(speedBar);
+    jrpdRefreshSpeedControls();
 
     // Drag logic
     let isDragging = false, dragOffX = 0, dragOffY = 0;

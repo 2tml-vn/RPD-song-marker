@@ -300,6 +300,8 @@
         if (isVideoPage() && document.querySelector('video') && document.body) {
             injectControls();
             createResultsPanel();
+            // Keep the panel's speed strip in sync (rebinds on video swap).
+            if (typeof jrpdRefreshSpeedControls === "function") jrpdRefreshSpeedControls();
 
             // Poll server status
             jrpdFetch(getServerBaseUrl() + "/status")
