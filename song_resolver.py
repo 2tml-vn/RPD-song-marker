@@ -10,10 +10,25 @@ from shazam_client import ShazamRateLimitedError, call_shazam
 from song_db import (
     SONG_OVERRIDES,
     lookup_song_override, auto_register_song,
-    save_song_overrides, lookup_in_priority_order
+    save_song_overrides, lookup_in_priority_order,
+    entry_display_title
 )
 
 logger = logging.getLogger("JRPD")
+
+
+class ResolvedName(str):
+    """Formatted display text that also carries the songs.json key behind it.
+
+    Behaving as a plain string keeps every existing caller and test working;
+    `key` lets the identification pipeline bind a results row to its entry
+    exactly instead of reverse-parsing the display text afterwards.
+    """
+
+    def __new__(cls, display, key=None):
+        obj = super().__new__(cls, display)
+        obj.key = key
+        return obj
 
 
 def extract_en_title(en_data: Any) -> Optional[str]:
@@ -49,7 +64,8 @@ async def resolve_song_name(title_clean, artist, track_id=None, shazam_en=None, 
     """
     Resolve a detected song into a formatted display name using overrides and Shazam EN API.
     Also auto-registers new songs into the overrides JSON.
-    Returns the formatted display name string, or None if discard flag is set.
+    Returns a ResolvedName (display text plus the entry key it belongs to), or
+    None if discard flag is set.
     """
     # Raw registration: the engine-reported title is kept as-is and used as the
     # lookup key / registration name. No paren/version stripping on the key.
@@ -84,19 +100,21 @@ async def resolve_song_name(title_clean, artist, track_id=None, shazam_en=None, 
                 if target_data.get('discard'):
                     logger.info("[RESOLVE] [3-OVERRIDE] Remap target '%s' has discard flag → discarding", remap_target)
                     return None
-                ori_song = target_key
+                ori_song = entry_display_title(target_key, target_data)
                 int_song = target_data.get('intl')
                 info = target_data.get('info')
                 ori_artist = target_data.get('artist_orig')
                 int_artist = target_data.get('artist_intl')
                 result = format_display_name(ori_song, int_song, ori_artist, int_artist, info)
                 logger.info("[RESOLVE] [3-OVERRIDE] Remapped to: '%s'", result)
-                return result
+                return ResolvedName(result, target_key)
             else:
                 logger.info("[RESOLVE] [3-OVERRIDE] Remap target '%s' not found in songs.json, returning as-is", remap_target)
-                return remap_target
+                return ResolvedName(remap_target, None)
 
-        ori_song = orig_key
+        # The key may be an artist-qualified variant; its `title` is what
+        # must be displayed, not the unique key.
+        ori_song = entry_display_title(orig_key, override_data)
         
         # Initialize int_song to None - will be set in conditional branches below
         int_song = None
@@ -145,11 +163,11 @@ async def resolve_song_name(title_clean, artist, track_id=None, shazam_en=None, 
         logger.info("[RESOLVE] [3-OVERRIDE] Resolved: ori_song='%s' intl='%s' info='%s' ori_artist='%s' int_artist='%s'", ori_song, int_song, info, ori_artist, int_artist)
 
         # Auto-register to merge any newly discovered fields (e.g., intl from Shazam EN)
-        auto_register_song(orig_key, int_song, ori_artist, int_artist, info)
+        registered_key = auto_register_song(orig_key, int_song, ori_artist, int_artist, info)
 
         result = format_display_name(ori_song, int_song, ori_artist, int_artist, info)
         logger.info("[RESOLVE] [3-OVERRIDE] Final: '%s'", result)
-        return result
+        return ResolvedName(result, registered_key or orig_key)
     else:
         # No override found — try Shazam EN API for translation
         en_name = None
@@ -176,9 +194,11 @@ async def resolve_song_name(title_clean, artist, track_id=None, shazam_en=None, 
         ori_artist = artist
 
         logger.info("[RESOLVE] [4-NEW] Auto-register: ori_song='%s' intl='%s' artist='%s'", ori_song, int_song, ori_artist)
-        # Auto-register in overrides JSON
-        auto_register_song(ori_song, int_song, ori_artist, None, None)
+        # Auto-register in overrides JSON. A title reserved by another artist's
+        # see_artist entry is stored under an artist-qualified variant key, so
+        # this returns the key the row belongs to (None if unrepresentable).
+        registered_key = auto_register_song(ori_song, int_song, ori_artist, None, None)
 
         result = format_display_name(ori_song, int_song, ori_artist, None, None)
-        logger.info("[RESOLVE] [4-NEW] Final: '%s'", result)
-        return result
+        logger.info("[RESOLVE] [4-NEW] Final: '%s' (key=%s)", result, registered_key)
+        return ResolvedName(result, registered_key)

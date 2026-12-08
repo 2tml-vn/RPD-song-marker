@@ -288,9 +288,18 @@ async def main():
                     on_engine_result=_cache_auto_engine,
                 )
                 if target in server.state.results:
-                    server.state.results[target] = found_name if found_name != "Unidentified" else "Unidentified"
-                    if found_name != "Unidentified":
-                        server._note_row_key(target, display=server.state.results[target])
+                    display_name = str(found_name) if found_name else "Unidentified"
+                    server.state.results[target] = display_name
+                    if display_name != "Unidentified":
+                        # Bind the row to the key resolution actually used. The
+                        # resolver hands it back with the display text, so the
+                        # binding never depends on re-parsing the display (which
+                        # cannot disambiguate two songs sharing a title).
+                        resolved_key = getattr(found_name, "key", None)
+                        if resolved_key:
+                            server._note_row_key(target, key=resolved_key)
+                        else:
+                            server._note_row_key(target, display=display_name)
                     save_state()
             finally:
                 server.release_ident_slot()

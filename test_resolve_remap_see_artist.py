@@ -7,8 +7,9 @@ variants therefore must resolve to the target entry's data even when the
 detected artist differs from the target's artist_orig.
 
 Only the *target* gate is bypassed on the remap path. The source entry's
-see_artist gate, normal lookups, and auto-registration's protection of
-see_artist-reserved keys are unchanged.
+see_artist gate and normal lookups are unchanged. Auto-registration no longer
+skips a see_artist-reserved title: it leaves the reserved entry untouched and
+records the other recording under an artist-qualified variant key.
 """
 import asyncio
 
@@ -107,10 +108,20 @@ def test_lookup_default_still_enforces_see_artist(overrides):
     )[0] == "Reserved"
 
 
-def test_auto_register_still_skips_see_artist_reserved_key(overrides):
+def test_auto_register_keeps_reserved_key_and_adds_a_variant(overrides):
     _set({"Reserved": {"artist_orig": "Real Artist", "see_artist": True}})
-    song_db.auto_register_song("Reserved", "Some Intl", "Other Artist", None, None)
+
+    key = song_db.auto_register_song(
+        "Reserved", "Some Intl", "Other Artist", None, None
+    )
+
+    assert key == "Reserved [Other Artist]"
     assert song_db.SONG_OVERRIDES["Reserved"] == {
         "artist_orig": "Real Artist",
         "see_artist": True,
+    }
+    assert song_db.SONG_OVERRIDES["Reserved [Other Artist]"] == {
+        "title": "Reserved",
+        "intl": "Some Intl",
+        "artist_orig": "Other Artist",
     }

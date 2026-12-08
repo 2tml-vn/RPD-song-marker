@@ -26,7 +26,10 @@ from audio_utils import (
     format_timestamp_for_youtube,
     is_bilibili_video_id,
 )
-from song_db import SONG_OVERRIDES, save_song_overrides, load_song_overrides, _atomic_write_json
+from song_db import (
+    SONG_OVERRIDES, save_song_overrides, load_song_overrides, _atomic_write_json,
+    entry_display_title, lookup_song_variant,
+)
 
 # Note: load_song_overrides() is called by the main script, not here
 
@@ -544,7 +547,7 @@ async def handle_song_lists(request: web.Request) -> web.Response:
                 # Skip discarded songs
                 if data.get('discard'):
                     continue
-                display = format_display_name(key, data.get('intl'), data.get('artist_orig'), data.get('artist_intl'))
+                display = format_display_name(entry_display_title(key, data), data.get('intl'), data.get('artist_orig'), data.get('artist_intl'))
                 result["songs"].append({
                     "display": display,
                     "key": key,
@@ -693,6 +696,43 @@ def _legacy_display_for_match(display):
     return _LEGACY_MULTI_SPACE_PATTERN.sub(' ', f"{title} - {artist}")
 
 
+def _row_artist_part(display):
+    """Artist segment of a results row (text after the template's last ' - ')."""
+    parts = (display or '').rsplit(' - ', 1)
+    return parts[1].strip() if len(parts) == 2 else ''
+
+
+def _artist_match_key(value):
+    """Normalize an artist string for row matching (legacy CV strip + spaces)."""
+    value = _LEGACY_CV_IN_PARENS_PATTERN.sub('', value or '')
+    return _LEGACY_MULTI_SPACE_PATTERN.sub(' ', value).strip()
+
+
+def _entry_artist_matches_row(data, display):
+    """Does the entry's artist agree with the artist slot of a row?
+
+    Unbound rows are matched to entries by title text; without this check a
+    second recording of the same title would be claimed by (and rewritten to)
+    the entry reserved for another artist. Entries without an artist, or rows
+    without an artist slot, impose no restriction.
+    """
+    data = data or {}
+    ori = (data.get('artist_orig') or '').strip()
+    intl = (data.get('artist_intl') or '').strip()
+    candidates = {ori, intl}
+    if ori and intl:
+        # The rendered form when both are stored: "orig (intl)".
+        candidates.add(f"{ori} ({intl})")
+    candidates.discard('')
+    if not candidates:
+        return True
+    row_artist = _row_artist_part(display)
+    if not row_artist:
+        return True
+    row_key = _artist_match_key(row_artist)
+    return any(row_key == _artist_match_key(candidate) for candidate in candidates)
+
+
 def _exact_display_to_key(display):
     """Exact reverse match: rebuild each known key's display and compare.
 
@@ -707,7 +747,7 @@ def _exact_display_to_key(display):
         for key, data in store.items():
             try:
                 candidate = format_display_name(
-                    key,
+                    entry_display_title(key, data),
                     data.get('intl'),
                     data.get('artist_orig'),
                     data.get('artist_intl'),
@@ -749,7 +789,8 @@ async def handle_song_key_from_display(request: web.Request) -> web.Response:
     1) Row key binding (exact): if progress.json recorded the row's key, it wins.
     2) Exact match: rebuild each known key's display and compare.
     3) Heuristic fallback: song part before " - ", but only if it is a real
-       registered key. Never fabricate a key from display text.
+       registered key whose artist agrees with the row, or this artist's
+       variant of that title. Never fabricate a key from display text.
     """
     ts = (request.query.get('ts') or '').strip()
     bound = state.results_keys.get(ts) if ts else None
@@ -765,12 +806,18 @@ async def handle_song_key_from_display(request: web.Request) -> web.Response:
     if key:
         return web.json_response({"key": key, "exact": True}, headers=_cors_headers())
 
-    # Heuristic fallback: song part before " - "
+    # Heuristic fallback: song part before " - ". A candidate must agree with
+    # the row's artist: the same title can be reserved by a see_artist entry
+    # for a different recording, and linking the row to it would show (and
+    # rewrite) the wrong song. Fall back to this artist's variant of the title.
     song_part = display.split(' - ')[0].strip()
     if song_part:
-        for store in (SONG_OVERRIDES,):
-            if song_part in store:
-                return web.json_response({"key": song_part, "exact": False}, headers=_cors_headers())
+        entry = SONG_OVERRIDES.get(song_part)
+        if entry is not None and _entry_artist_matches_row(entry, display):
+            return web.json_response({"key": song_part, "exact": False}, headers=_cors_headers())
+        variant_key, variant_data = lookup_song_variant(song_part, _row_artist_part(display))
+        if variant_data is not None:
+            return web.json_response({"key": variant_key, "exact": False}, headers=_cors_headers())
 
     # No linked entry: report no key instead of inventing one from the display
     # text (which would open an empty edit modal and allow a doomed rename).
@@ -815,6 +862,10 @@ async def handle_update_song_vars(request: web.Request) -> web.Response:
         logger.info(f"[UPDATE_SONG_VARS] DEBUG: song_key in SONG_OVERRIDES: {song_key in SONG_OVERRIDES}")
 
         result = {"status": "ok", "actions": []}
+
+        # Snapshot of the entry being edited, taken before a rename turns it
+        # into a redirect shell: row-ownership checks still need its artist.
+        source_entry_before = dict(SONG_OVERRIDES.get(song_key) or {})
 
         if not song_key:
             result = {"status": "error", "msg": "song key is required"}
@@ -889,6 +940,12 @@ async def handle_update_song_vars(request: web.Request) -> web.Response:
                     # explicitly checked: apply on the target
                     target_entry[field] = True
                     moved_any = True
+
+            # `title` is not a form field but must move with the record, or a
+            # renamed variant would start displaying its unique key.
+            if old_entry.get('title') and not target_entry.get('title'):
+                target_entry['title'] = old_entry['title']
+                moved_any = True
 
             # A target that was a pure redirect shell but just received real
             # fields becomes its own record: clear its remap.
@@ -971,8 +1028,11 @@ async def handle_update_song_vars(request: web.Request) -> web.Response:
         if state.results_file_path and Path(state.results_file_path).exists():
             record_key = new_song_key if renaming else song_key
             song_data = SONG_OVERRIDES.get(record_key, {})
+            # On a rename the old key is already a redirect: use the snapshot
+            # for unbound-row ownership checks.
+            match_data = source_entry_before if renaming else song_data
             new_display = format_display_name(
-                record_key,
+                entry_display_title(record_key, song_data),
                 song_data.get('intl'),
                 song_data.get('artist_orig'),
                 song_data.get('artist_intl'),
@@ -996,17 +1056,25 @@ async def handle_update_song_vars(request: web.Request) -> web.Response:
                 if renaming:
                     # Bindings were re-labeled old -> new, so post-relabel
                     # bindings pointing at the new key are owned rows. Unbound
-                    # legacy rows keep the old raw text: match by old name.
+                    # legacy rows keep the old raw text: match by old name, and
+                    # only when their artist agrees with the old entry.
                     matched = bound_key == record_key or (
-                        bound_key is None and _row_matches_song_part(song_part, song_key, known_keys)
+                        bound_key is None
+                        and _row_matches_song_part(song_part, song_key, known_keys)
+                        and _entry_artist_matches_row(match_data, song_part)
                     )
                 else:
                     if bound_key == song_key:
                         matched = True
-                    elif line_ts and edit_ts and line_ts == edit_ts:
+                    elif bound_key is None and line_ts and edit_ts and line_ts == edit_ts:
+                        # The exact row the user opened the edit modal on. Rows
+                        # bound to another entry are never anchored away.
                         matched = True
                     elif bound_key is None:
-                        matched = _row_matches_song_part(song_part, song_key, known_keys)
+                        matched = (
+                            _row_matches_song_part(song_part, song_key, known_keys)
+                            and _entry_artist_matches_row(song_data, song_part)
+                        )
                     else:
                         matched = False
                 if matched:

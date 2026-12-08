@@ -56,15 +56,48 @@ SONG_OVERRIDES = {}
 # Reverse lookup index: intl_name -> orig_key (for O(1) lookups by international name)
 _INTL_INDEX = {}
 
+# Variant index: (display_title, artist) -> artist-qualified key. Only entries
+# that carry a `title` field are indexed; plain entries are found by their key.
+_TITLE_ARTIST_INDEX = {}
+
+
+def entry_display_title(key, data):
+    """Title rendered in display text for an entry.
+
+    Entries may carry an optional `title` when the key has to stay unique (an
+    artist-qualified variant of a title another entry reserved); otherwise the
+    key itself is the title it has always been.
+    """
+    title = (data or {}).get('title')
+    return title if title else key
+
 
 def _rebuild_intl_index():
-    """Rebuild the international name reverse lookup index from SONG_OVERRIDES."""
+    """Rebuild the reverse lookup indexes from SONG_OVERRIDES."""
     global _INTL_INDEX
     _INTL_INDEX.clear()
     for orig_name, data in SONG_OVERRIDES.items():
+        # Artist-qualified variants are resolved by (title, artist); leaving
+        # them out keeps intl lookups pointing at the plain entry.
+        if data.get('title'):
+            continue
         intl = data.get('intl', '')
         if intl:
             _INTL_INDEX[intl] = orig_name
+    _rebuild_title_artist_index()
+
+
+def _rebuild_title_artist_index():
+    """Rebuild the display_title/artist -> variant key index."""
+    global _TITLE_ARTIST_INDEX
+    _TITLE_ARTIST_INDEX.clear()
+    for key, data in SONG_OVERRIDES.items():
+        title = data.get('title')
+        if not title:
+            continue
+        for artist in (data.get('artist_orig'), data.get('artist_intl')):
+            if artist:
+                _TITLE_ARTIST_INDEX.setdefault((title, artist), key)
 
 
 def load_song_overrides():
@@ -124,60 +157,121 @@ def lookup_song_override(title, artist=None, check_artist=True):
     return found_key, found_data
 
 
+def lookup_song_variant(title, artist):
+    """Look up the artist-qualified variant of `title` recorded for `artist`.
+
+    Returns (variant_key, data_dict) or (None, None). Variants exist so a title
+    reserved by a see_artist entry can still hold other recordings (different
+    songs sharing the title) instead of being dropped.
+    """
+    if not title or not artist:
+        return None, None
+    key = _TITLE_ARTIST_INDEX.get((title, artist))
+    if key and key in SONG_OVERRIDES:
+        return key, SONG_OVERRIDES[key]
+    return None, None
+
+
+def _variant_key_for(title, artist):
+    """Unique key for a variant entry: 'title [artist]', suffixed on collision."""
+    base = f"{title} [{artist}]"
+    key = base
+    suffix = 2
+    while key in SONG_OVERRIDES:
+        existing = SONG_OVERRIDES[key]
+        if (existing.get('title') or '') == title and existing.get('artist_orig') == artist:
+            return key
+        key = f"{base} ({suffix})"
+        suffix += 1
+    return key
+
+
+def _merge_entry_fields(entry, int_song=None, ori_artist=None, int_artist=None,
+                        info=None, title=None):
+    """Fill fields that are not set yet. Returns True when the entry changed."""
+    updated = False
+    if title and not entry.get('title'):
+        entry['title'] = title
+        updated = True
+    if int_song and 'intl' not in entry:
+        entry['intl'] = int_song
+        updated = True
+    if ori_artist and 'artist_orig' not in entry:
+        entry['artist_orig'] = ori_artist
+        updated = True
+    if int_artist and 'artist_intl' not in entry:
+        entry['artist_intl'] = int_artist
+        updated = True
+    if info and 'info' not in entry:
+        entry['info'] = info
+        updated = True
+    return updated
+
+
 def auto_register_song(ori_song, int_song=None, ori_artist=None, int_artist=None, info=None):
-    """Auto-register a newly identified song in the overrides JSON (if not already present).
-    If the song already exists, merge any missing fields."""
+    """Register/merge an identified song and return the key it lives under.
+
+    If the title is free it is registered under the raw title key. If it is
+    already present and usable, missing fields are merged into it. If a
+    see_artist entry reserves the title for another artist, this recording is
+    registered under an artist-qualified variant key (with `title` keeping the
+    rendered name unchanged) instead of being dropped — the reserved entry is
+    never modified. Returns None only when the song cannot be represented.
+    """
     if not ori_song:
-        return
-    
-    existing_key, existing_data = lookup_song_override(ori_song)
+        return None
 
-    if existing_key is None and ori_song in SONG_OVERRIDES:
-        # Blocked by a see_artist restriction: this title belongs to an
-        # entry reserved for another artist (e.g. a different song sharing
-        # the title). Leave it untouched instead of overwriting it with
-        # the other recording's data.
-        logger.debug(f"[OVERRIDES] Skipping auto-register for see_artist-blocked key: {ori_song}")
-        return
+    existing_key, existing_data = lookup_song_override(ori_song, ori_artist)
+    if existing_data is None:
+        variant_key, variant_data = lookup_song_variant(ori_song, ori_artist)
+        if variant_data is not None:
+            existing_key, existing_data = variant_key, variant_data
 
-    if existing_key and existing_data:
+    if existing_data is None and ori_song in SONG_OVERRIDES:
+        # The title is reserved by a see_artist entry for a different artist.
+        # Keep that entry untouched and give this recording its own record.
+        if not ori_artist:
+            logger.debug(
+                "[OVERRIDES] Cannot register '%s': title reserved for another "
+                "artist and the detected artist is empty", ori_song,
+            )
+            return None
+        key = _variant_key_for(ori_song, ori_artist)
+        entry = SONG_OVERRIDES.setdefault(key, {})
+        _merge_entry_fields(entry, int_song, ori_artist, int_artist, info, title=ori_song)
+        save_song_overrides()
+        logger.debug(f"[OVERRIDES] Auto-registered variant: {key}")
+        return key
+
+    if existing_key and existing_data is not None:
         # Merge missing fields into existing entry
-        updated = False
-        if int_song and 'intl' not in existing_data:
-            existing_data['intl'] = int_song
-            updated = True
-        if ori_artist and 'artist_orig' not in existing_data:
-            existing_data['artist_orig'] = ori_artist
-            updated = True
-        if int_artist and 'artist_intl' not in existing_data:
-            existing_data['artist_intl'] = int_artist
-            updated = True
-        if info and 'info' not in existing_data:
-            existing_data['info'] = info
-            updated = True
-        if updated:
+        if _merge_entry_fields(existing_data, int_song, ori_artist, int_artist, info):
             save_song_overrides()
             logger.debug(f"[OVERRIDES] Merged fields for existing: {ori_song}")
-    else:
-        # Create new entry
-        entry = {}
-        if int_song: entry['intl'] = int_song
-        if ori_artist: entry['artist_orig'] = ori_artist
-        if int_artist: entry['artist_intl'] = int_artist
-        if info: entry['info'] = info
-        SONG_OVERRIDES[ori_song] = entry
-        save_song_overrides()
-        logger.debug(f"[OVERRIDES] Auto-registered: {ori_song}")
+        return existing_key
+
+    # Create new entry under the raw title key
+    entry = {}
+    _merge_entry_fields(entry, int_song, ori_artist, int_artist, info)
+    SONG_OVERRIDES[ori_song] = entry
+    save_song_overrides()
+    logger.debug(f"[OVERRIDES] Auto-registered: {ori_song}")
+    return ori_song
 
 
 def lookup_in_priority_order(title, artist=None):
     """
-    Lookup song in songs.json.
+    Lookup song in songs.json: exact title/intl key first, then the
+    artist-qualified variant of that title for this artist.
     Returns (found_key, data_dict, source) or (None, None, None)
     Source is always 'songs' (kept for caller compatibility).
     """
     orig_key, override_data = lookup_song_override(title, artist)
     if override_data:
         return orig_key, override_data, 'songs'
+
+    variant_key, variant_data = lookup_song_variant(title, artist)
+    if variant_data:
+        return variant_key, variant_data, 'songs'
 
     return None, None, None

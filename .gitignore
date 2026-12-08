@@ -45,3 +45,5 @@ Thumbs.db
 /state
 songs.json
 test_shazam_client.py
+test_title_variants.py
+test_resolve_remap_see_artist.py
