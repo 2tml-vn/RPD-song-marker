@@ -298,6 +298,10 @@ async function doUndo() {
  * @returns {Promise<void>}
  */
 async function doFinish() {
+    // Open the results panel and keep it open (no auto-collapse after Finish).
+    // Guarded like the other cross-module calls here: panel code must never
+    // break the FINISH notification below.
+    try { if (typeof jrpdOpenPanelAndStayOpen === "function") jrpdOpenPanelAndStayOpen(); } catch (e) {}
     // Disarm any active gap loops first: after FINISH the video must stay
     // ended instead of seeking back to a stale gap start when playback
     // reaches the gap end (= video duration for the last gap).

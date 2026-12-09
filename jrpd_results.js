@@ -2,7 +2,7 @@
 // Handles results display, editing, and playback controls
 
 let reviewFontSize = 11;
-// Collapsed = title bar + START (when offline) + action buttons + ✕ only.
+// Collapsed = title bar + START (when offline) + Done/Quit + action buttons + ✕ only.
 // The results list and the secondary header controls are hidden.
 let resultsPanelCollapsed = false;
 const PREFS_KEY = "jrpd-review-prefs";
@@ -13,6 +13,7 @@ let jrpdAutoCollapseTimer = null;        // pending collapse timeout
 let jrpdAutoCollapseRecheckTimer = null; // re-check while a re-identify job runs
 let jrpdAutoExpandActive = false;        // current expansion was made by auto behavior
 let jrpdAutoExpandMutedVid = null;       // per-video mute of auto-expand
+let jrpdAutoCollapseSuppressed = false;  // Finish latch: panel stays open until the video changes
 
 // ---- Half-screen mode (temporary, in-memory toggle on the panel header) ----
 // Never persisted: the snapshot is restored verbatim on the second click.
@@ -177,6 +178,11 @@ function jrpdStartClicked() {
         if (btn) updateStartBtn(false);
         showToast("Could not open the jrpd:// handler", "#f44336");
     }
+    // Explicit click: open the panel with the usual auto expand/collapse
+    // behavior (5s, cancelled by interaction), bypassing the auto-expand
+    // on/off toggle and per-video mute for this expansion only. The user's
+    // toggle pref and mute are left untouched for later ident results.
+    if (jrpdStartClickedAt !== 0) jrpdExpandPanelWithAutoCollapse();
 }
 
 // ---- Panel visibility (available during marking and review) ----
@@ -275,6 +281,7 @@ function updateAutoExpandToggleButton(btn) {
 function jrpdRunAutoCollapse() {
     jrpdAutoCollapseTimer = null;
     if (jrpdHalfScreenActive) return; // temporary layout owns the panel state
+    if (jrpdAutoCollapseSuppressed) { jrpdAutoExpandActive = false; return; } // Finish latch owns the panel
     if (!jrpdAutoExpandActive) return;
     if (typeof identifyActiveJobTs === "function" && identifyActiveJobTs()) {
         if (!jrpdAutoCollapseRecheckTimer) {
@@ -299,21 +306,24 @@ function jrpdRunAutoCollapse() {
 }
 
 /**
- * Pop the results panel open for an identification result (match or no match).
- * Never persists the temporary state, so saved user preferences are untouched.
+ * Open/expand the panel and arm the auto-collapse timer (the shared core of
+ * the ident-result pop-up and the Start button). Never persists the temporary
+ * state, so saved user preferences are untouched. When the Finish latch is
+ * set the panel just expands and stays open (no timer).
  */
-function jrpdAutoExpandOnIdentResult() {
+function jrpdExpandPanelWithAutoCollapse() {
     try {
         if (jrpdHalfScreenActive) return; // don't fight the temporary layout
-        if (!jrpdAutoExpandEnabled()) return;
-        const currentVid = (typeof jrpdCurrentVideoId === "function") ? jrpdCurrentVideoId() : null;
-        if (currentVid && jrpdAutoExpandMutedVid === currentVid) return;
 
         const panel = document.getElementById("jrpd-results-panel");
         if (!panel) return;
 
         if (!isResultsPanelVisible()) openResultsPanel(false);
         if (resultsPanelCollapsed) setResultsPanelCollapsed(false, false);
+        if (jrpdAutoCollapseSuppressed) {
+            jrpdAutoExpandActive = false;
+            return;
+        }
         jrpdAutoExpandActive = true;
 
         if (jrpdAutoCollapseTimer) clearTimeout(jrpdAutoCollapseTimer);
@@ -324,6 +334,43 @@ function jrpdAutoExpandOnIdentResult() {
         jrpdAutoCollapseTimer = setTimeout(jrpdRunAutoCollapse, JRPD_AUTO_COLLAPSE_MS);
     } catch (e) {
         console.warn("JRPD: auto expand failed", e);
+    }
+}
+
+/**
+ * Pop the results panel open for an identification result (match or no match).
+ * Never persists the temporary state, so saved user preferences are untouched.
+ */
+function jrpdAutoExpandOnIdentResult() {
+    try {
+        if (jrpdHalfScreenActive) return; // don't fight the temporary layout
+        if (jrpdAutoCollapseSuppressed) return; // Finish latch: panel stays open
+        if (!jrpdAutoExpandEnabled()) return;
+        const currentVid = (typeof jrpdCurrentVideoId === "function") ? jrpdCurrentVideoId() : null;
+        if (currentVid && jrpdAutoExpandMutedVid === currentVid) return;
+
+        jrpdExpandPanelWithAutoCollapse();
+    } catch (e) {
+        console.warn("JRPD: auto expand failed", e);
+    }
+}
+
+/**
+ * Finish behavior: open/expand the panel and keep it open — cancel any
+ * pending auto-collapse and latch suppression until the video changes
+ * (reset in jrpdResetIdentDetection). Session-only: nothing is persisted.
+ */
+function jrpdOpenPanelAndStayOpen() {
+    try {
+        jrpdCancelAutoCollapse();
+        jrpdAutoCollapseSuppressed = true;
+        const panel = document.getElementById("jrpd-results-panel");
+        if (!panel) return;
+        if (!isResultsPanelVisible()) openResultsPanel(false);
+        if (resultsPanelCollapsed) setResultsPanelCollapsed(false, false);
+        jrpdAutoExpandActive = false;
+    } catch (e) {
+        console.warn("JRPD: open panel on finish failed", e);
     }
 }
 
@@ -374,7 +421,7 @@ function setResultsPanelCollapsed(collapsed, persist = true) {
     const toggleBtn = panel.querySelector(".jrpd-collapse-btn");
     if (toggleBtn) {
         toggleBtn.textContent = collapsed ? "▢" : "—";
-        toggleBtn.title = collapsed ? "Expand results panel" : "Collapse panel (keeps the action buttons)";
+        toggleBtn.title = collapsed ? "Expand results panel" : "Collapse panel (keeps Done/Quit + action buttons)";
     }
 
     if (collapsed) {
@@ -1490,12 +1537,12 @@ function createResultsPanel() {
     header.appendChild(title);
 
     const controlsGroup = document.createElement("div");
-    controlsGroup.style.cssText = "display: flex; gap: 5px; align-items: center;";
+    controlsGroup.style.cssText = "display: flex; gap: 5px; align-items: center; flex-wrap: wrap; justify-content: flex-end;";
 
     // Collapse / expand toggle — stays visible in both states.
     const collapseBtn = document.createElement("button");
     collapseBtn.className = "jrpd-collapse-btn";
-    collapseBtn.title = "Collapse panel (keeps the action buttons)";
+    collapseBtn.title = "Collapse panel (keeps Done/Quit + action buttons)";
     collapseBtn.textContent = "—";
     collapseBtn.style.cssText = "padding: 2px 6px; background: #0f3460; color: #eee; border: 1px solid #444; border-radius: 3px; cursor: pointer; font-size: 13px;";
     collapseBtn.onclick = () => setResultsPanelCollapsed(!resultsPanelCollapsed);
@@ -1537,7 +1584,8 @@ function createResultsPanel() {
     startBtn.onclick = jrpdStartClicked;
     controlsGroup.appendChild(startBtn);
 
-    // These controls are hidden while the panel is collapsed.
+    // These controls are hidden while the panel is collapsed. Done/Quit below
+    // deliberately live outside this container so they stay clickable collapsed.
     const secondaryControls = document.createElement("div");
     secondaryControls.className = "jrpd-secondary-controls";
     secondaryControls.style.cssText = "display: flex; gap: 5px; align-items: center;";
@@ -1650,7 +1698,7 @@ function createResultsPanel() {
             showToast("Panel state saved", "#2e7d32");
         }
     };
-    secondaryControls.appendChild(doneBtn);
+    controlsGroup.appendChild(doneBtn);
 
     const quitBtn = document.createElement("button");
     quitBtn.textContent = "Quit";
@@ -1675,7 +1723,7 @@ function createResultsPanel() {
             .then(() => showToast("Session quit — local audio deleted", "#c62828"))
             .catch(() => showToast("Quit failed (server not reachable?)", "#f44336"));
     };
-    secondaryControls.appendChild(quitBtn);
+    controlsGroup.appendChild(quitBtn);
 
     const closeBtn = document.createElement("button");
     closeBtn.textContent = "✕";
@@ -1910,6 +1958,7 @@ function jrpdResetIdentDetection() {
         jrpdLatestIdentNeedsScroll = false;
         jrpdCancelAutoCollapse();
         jrpdAutoExpandMutedVid = null;
+        jrpdAutoCollapseSuppressed = false; // Finish latch is per-video
     } catch (e) {}
 }
 
