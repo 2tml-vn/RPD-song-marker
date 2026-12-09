@@ -116,8 +116,8 @@ async def _recognize_shazam_snippet(
         logger.debug(" [Shazam] Extracted file size: %d bytes", file_size)
 
     try:
-        # Recognize with Shazam. Each call is bounded by shazam_client
-        # (15 s budget, short retry ladder). When a 429 survives that ladder,
+        # Recognize with Shazam. Each call uses shazam_client's short retry
+        # ladder (no JRPD-level time budget). When a 429 survives that ladder,
         # wait and retry the SAME window — callers only delete the snippet
         # after this returns — until Shazam finally answers. No 429 reaches
         # the caller, so the rest of the windows still get their turn.

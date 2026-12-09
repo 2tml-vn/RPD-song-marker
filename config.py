@@ -56,12 +56,12 @@ AHA_CONFIG = {
 # --- Shazam Configuration ---
 # ShazamIO's default HTTP client retries 20 times with backoff capped at 60 s:
 # one HTTP 429 turns into ~12 minutes of silent sleeping per recognize() call.
-# Bound both the retry ladder and the total budget of a single call. When the
-# bounded ladder still ends in HTTP 429, callers wait rate_limit_wait_seconds
-# and retry the same window (a fresh 3-attempt ladder each time) until Shazam
-# answers, instead of skipping Shazam for the rest of the pass.
+# Bound the retry ladder only; calls carry no JRPD-level time budget (aiohttp's
+# per-request defaults are the only stall bound). When the bounded ladder still
+# ends in HTTP 429, callers wait rate_limit_wait_seconds and retry the same
+# window (a fresh 3-attempt ladder each time) until Shazam answers, instead of
+# skipping Shazam for the rest of the pass.
 SHAZAM_CONFIG = {
-    'timeout': _env_float('SHAZAM_TIMEOUT', 15.0),
     'retry_attempts': _env_int('SHAZAM_RETRY_ATTEMPTS', 3),
     'retry_max_wait': _env_float('SHAZAM_RETRY_MAX_WAIT', 2.0),
     'rate_limit_wait_seconds': _env_float('SHAZAM_RATE_LIMIT_WAIT_SECONDS', 60.0),

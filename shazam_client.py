@@ -1,16 +1,17 @@
-"""Bounded Shazam client construction and calls.
+"""Shazam client construction and calls with a bounded retry ladder.
 
 ShazamIO ships an HTTP client with ``ExponentialRetry(attempts=20,
 max_timeout=60)``. A single HTTP 429 therefore becomes roughly 12 minutes of
 silent ``asyncio.sleep`` per call — far too long for the interactive marker
 workflow, and long enough to keep hammering an endpoint that already said
-"stop". This module builds clients with a short retry ladder and wraps every
-call with a total time budget so a stalled socket cannot hang the session.
+"stop". This module therefore builds clients with a short retry ladder. It
+imposes no total time budget on calls: a slow-but-answering server is allowed
+to finish, and a stalled socket is bounded only by aiohttp's own per-request
+timeout defaults.
 
-A 429 is surfaced as :class:`ShazamRateLimitedError`; callers should treat it
-as "skip Shazam for this pass and let the next engine answer".
+A 429 is surfaced as :class:`ShazamRateLimitedError`; the recognize caller
+waits and retries the same window, while other callers may degrade gracefully.
 """
-import asyncio
 import logging
 import time
 
@@ -44,26 +45,23 @@ def create_shazam_client(language: str = "ja-JP", endpoint_country: str = "JP") 
 
 
 async def call_shazam(label: str, coro):
-    """Await one ShazamIO coroutine with a hard timeout and visible logging.
+    """Await one ShazamIO coroutine with visible logging.
 
     ``RateLimited`` is converted to ``ShazamRateLimitedError`` so callers can
     distinguish "the server throttled us" from an ordinary no-match/error.
-    Timeouts propagate as ``asyncio.TimeoutError`` for the normal error path.
+    There is deliberately no JRPD-level time budget here: calls run until
+    ShazamIO/aiohttp answer or fail on their own timeouts.
     """
-    budget = float(SHAZAM_CONFIG.get('timeout', 15.0) or 15.0)
     started = time.monotonic()
-    logger.debug(" [Shazam] %s: request started (budget %.1fs)", label, budget)
+    logger.debug(" [Shazam] %s: request started", label)
     try:
         try:
-            return await asyncio.wait_for(coro, timeout=budget)
+            return await coro
         except RateLimited as exc:
             logger.warning(
-                " [Shazam] %s: rate-limited (HTTP 429) after %.1fs — stop asking Shazam",
+                " [Shazam] %s: rate-limited (HTTP 429) after %.1fs",
                 label, time.monotonic() - started,
             )
             raise ShazamRateLimitedError(str(exc)) from exc
-        except asyncio.TimeoutError:
-            logger.warning(" [Shazam] %s: timed out after %.1fs", label, budget)
-            raise
     finally:
         logger.debug(" [Shazam] %s: call ended in %.1fs", label, time.monotonic() - started)
