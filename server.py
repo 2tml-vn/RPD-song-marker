@@ -1629,8 +1629,9 @@ async def _run_identify_all_job(job_id: str, ts: str, prep: Dict[str, Any]) -> N
         # ACR in-process quota stop-flag: true once code 3003 was confirmed
         # anywhere in this process (auto path or this sweep).
         acr_quota_exhausted = acrcloud.quota_exhausted()
-        # Set the first time Shazam answers 429. Stops re-asking it in the
-        # remaining windows of this sweep (like AHA's cooldown).
+        # Safety net for a 429 escaping _recognize_shazam_snippet (which now
+        # waits and retries 429s itself). If set, stops re-asking Shazam in
+        # the remaining windows of this sweep, like AHA's cooldown.
         shazam_rate_limited = False
 
         shazam_raw: list = []
@@ -1763,9 +1764,10 @@ async def _run_identify_all_job(job_id: str, ts: str, prep: Dict[str, Any]) -> N
                             )
                             continue
                         except ShazamRateLimitedError as e:
-                            # Shazam answered 429. Don't retry into the
-                            # throttle in the remaining windows: let the
-                            # other engines answer this sweep instead.
+                            # Safety net: recognize() now waits and retries a
+                            # 429 itself. If one still escapes, skip the
+                            # remaining Shazam windows so other engines can
+                            # answer this sweep.
                             shazam_rate_limited = True
                             job["engines"][label] = {"status": "rate_limited"}
                             logger.warning(

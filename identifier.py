@@ -12,7 +12,7 @@ from typing import Optional
 import acrcloud
 import aha_api
 import ncm_api
-from config import ACR_CONFIG, AHA_CONFIG, NCM_CONFIG
+from config import ACR_CONFIG, AHA_CONFIG, NCM_CONFIG, SHAZAM_CONFIG
 from song_resolver import resolve_song_name
 from shazam_client import ShazamRateLimitedError, call_shazam
 import shared_utils
@@ -116,10 +116,24 @@ async def _recognize_shazam_snippet(
         logger.debug(" [Shazam] Extracted file size: %d bytes", file_size)
 
     try:
-        # Recognize with Shazam. Retries and total time are bounded by
-        # shazam_client; a 429 propagates as ShazamRateLimitedError so the
-        # caller can skip the remaining windows instead of retrying into it.
-        out = await call_shazam("recognize", shazam.recognize(str(snippet_path)))
+        # Recognize with Shazam. Each call is bounded by shazam_client
+        # (15 s budget, short retry ladder). When a 429 survives that ladder,
+        # wait and retry the SAME window — callers only delete the snippet
+        # after this returns — until Shazam finally answers. No 429 reaches
+        # the caller, so the rest of the windows still get their turn.
+        wait = float(SHAZAM_CONFIG.get('rate_limit_wait_seconds', 60.0) or 0.0)
+        retries = 0
+        while True:
+            try:
+                out = await call_shazam("recognize", shazam.recognize(str(snippet_path)))
+                break
+            except ShazamRateLimitedError as e:
+                retries += 1
+                logger.warning(
+                    " [Shazam] %s — waiting %.0fs, then retrying same window (retry #%d)",
+                    e, wait, retries,
+                )
+                await asyncio.sleep(wait)
 
         if out and 'track' in out:
             track = out['track']
@@ -160,7 +174,8 @@ async def _recognize_shazam_snippet(
         logger.debug(" [Shazam] Missing key in response: %s", e)
         return None
     except ShazamRateLimitedError:
-        # Caller stops this phase and falls through to the next engine.
+        # Safety net for any future Shazam call outside the retry loop above:
+        # caller stops this phase and falls through to the next engine.
         raise
     except Exception as e:
         error_type = type(e).__name__
@@ -595,9 +610,10 @@ async def identify_song(
             else:
                 logger.debug(" [Shazam] No match on window %d", i+1)
         except ShazamRateLimitedError as e:
-            # HTTP 429: stop immediately instead of retrying for ~12 min per
-            # window. Report the phase as blocked so re-identify won't re-ask
-            # Shazam, and let NCM/AHA/ACRCloud answer this row.
+            # Safety net: recognize() now waits and retries a 429 itself, so
+            # this only fires if a future Shazam path raises outside that loop.
+            # Skip the remaining windows, report the phase as blocked, and let
+            # NCM/AHA/ACRCloud answer this row.
             shazam_rate_limited = True
             logger.warning(
                 " [Shazam] %s — skipping remaining %d window(s), falling to NCM",
