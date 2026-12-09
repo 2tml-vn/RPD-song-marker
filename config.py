@@ -67,6 +67,40 @@ SHAZAM_CONFIG = {
     'rate_limit_wait_seconds': _env_float('SHAZAM_RATE_LIMIT_WAIT_SECONDS', 60.0),
 }
 
+# --- Identification engine order ---
+# Default pipeline order for every engine phase. The browser panel can
+# reorder engines (localStorage pref); for a cold-launched session the
+# choice arrives via JRPD_ENGINE_ORDER (set by jrpd_protocol.py from the
+# jrpd:// URL), and mid-session via the server's /set_engine_order endpoint.
+KNOWN_ENGINES = ("shazam", "ncm", "aha", "acrcloud")
+
+
+def normalize_engine_order(value=None):
+    """Normalize an engine order to a permutation of KNOWN_ENGINES.
+
+    Accepts a comma-separated string or an iterable of keys. Unknown or
+    duplicate entries are dropped; any missing engines are appended in
+    default order. None/empty yields the default order.
+    """
+    if value is None:
+        tokens = []
+    elif isinstance(value, str):
+        tokens = value.split(",")
+    else:
+        tokens = list(value)
+    order = []
+    for tok in tokens:
+        key = str(tok).strip().lower()
+        if key in KNOWN_ENGINES and key not in order:
+            order.append(key)
+    for key in KNOWN_ENGINES:
+        if key not in order:
+            order.append(key)
+    return tuple(order)
+
+
+ENGINE_ORDER = normalize_engine_order(os.getenv('JRPD_ENGINE_ORDER'))
+
 # --- Display Format ---
 # Variables: {ori_song}, {int_song}, {info}, {ori_artist}, {int_artist}
 # Sections in [...] are optional: only included if all variables inside have values.

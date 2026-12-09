@@ -21,6 +21,7 @@ from aiohttp import web
 import bili_results
 import musicbrainz_lookup
 from config import PORT, SONG_OVERRIDES_FILE, EDITOR_PATH, RUNS_DIR, runtime
+from config import ENGINE_ORDER as DEFAULT_ENGINE_ORDER, normalize_engine_order
 from audio_utils import (
     format_display_name,
     format_timestamp_for_youtube,
@@ -189,6 +190,11 @@ class ServerState:
         # displayed song. Mirrors the session-only _ident_cache; hand-edited
         # rows have no entry and the UI says "unknown".
         self.row_sources: Dict[str, str] = {}
+        # Engine pipeline order (user-reorderable from the panel dialog).
+        # Initialized from JRPD_ENGINE_ORDER/config; updated live via
+        # /set_engine_order. Deliberately NOT cleared by reset(): the
+        # browser pref outlives a single video session.
+        self.engine_order: List[str] = list(DEFAULT_ENGINE_ORDER)
 
     def reset(self):
         """Reset state for a new session."""
@@ -361,6 +367,7 @@ async def handle_status(request: web.Request) -> web.Response:
             "is_review_mode": state.is_session_done,
             "is_bilibili": is_bilibili_video_id(runtime.VIDEO_ID),
             "ident_alerts": alerts,
+            "engine_order": list(state.engine_order),
         }
         return await _json_response(response)
     except Exception as e:
@@ -1478,18 +1485,24 @@ def record_auto_ident_result(
         logger.warning(f"[IDENT_CACHE] Auto callback failed for '{ts}'/{engine}: {e}")
 
 
-def cached_ident_results(ts: str, gap: float, fresh: bool = False):
+def cached_ident_results(ts: str, gap: float, fresh: bool = False, order=None):
     """Return (cached_results, missing_engines) for a row.
 
     A cached "no match" or error state still counts as answered — only engines
     with an empty slot are queried again. Rescan (fresh=1) ignores the cache.
+    ``missing`` follows ``order`` (normalized permutation of IDENT_ENGINES;
+    defaults to the server's current engine_order).
     """
+    if order is None:
+        order = normalize_engine_order(state.engine_order)
+    else:
+        order = normalize_engine_order(order)
     entry = None if fresh else _ident_cache.get(ts)
     if entry and entry.get("gap") == gap:
         cached = {engine: entry["results"].get(engine) for engine in IDENT_ENGINES}
     else:
         cached = {engine: None for engine in IDENT_ENGINES}
-    missing = [engine for engine in IDENT_ENGINES if cached.get(engine) is None]
+    missing = [engine for engine in order if cached.get(engine) is None]
     return cached, missing
 
 
@@ -1843,7 +1856,7 @@ async def _run_identify_all_job(job_id: str, ts: str, prep: Dict[str, Any]) -> N
                 merged[label] = kept.get(label)
         job["results"] = merged
         _ident_cache_entry(ts, gap)["results"] = dict(merged)
-        _, job["remaining_engines"] = cached_ident_results(ts, gap)
+        _, job["remaining_engines"] = cached_ident_results(ts, gap, order=job.get("engine_order"))
         logger.info(
             f"[IDENTIFY_ALL] {ts} done: shazam={found['shazam']!r} ncm={found['ncm']!r} aha={found['aha']!r} acrcloud={found['acrcloud']!r}"
             + (f" (shazam rate-limited)" if shazam_rate_limited else "")
@@ -1873,18 +1886,39 @@ async def _run_identify_all_job(job_id: str, ts: str, prep: Dict[str, Any]) -> N
         job["finished_at"] = time.time()
 
 
+async def handle_set_engine_order(request: web.Request) -> web.Response:
+    """Handle /set_engine_order - update the live engine pipeline order.
+
+    The browser panel keeps the authoritative pref in localStorage and
+    POSTs/GETs it here (best-effort) so the in-process auto pass and other
+    clients see the same order for the rest of this session. Query param:
+    order=acrcloud,shazam,... (normalized; unknown/missing engines fixed up).
+    """
+    order_param = request.query.get('order')
+    if not order_param:
+        return await _json_response({
+            "status": "error", "msg": "missing order",
+            "engine_order": list(state.engine_order),
+        })
+    state.engine_order = list(normalize_engine_order(order_param))
+    logger.info(f"[ENGINE_ORDER] pipeline order set to: {' -> '.join(state.engine_order)}")
+    return await _json_response({"status": "ok", "engine_order": list(state.engine_order)})
+
+
 async def handle_identify_all_start(request: web.Request) -> web.Response:
     """Handle /identify_all_start - advance a row one engine along the pipeline.
 
-    Default: query only the FIRST engine in
-    shazam -> ncm -> aha -> acrcloud that has no cached answer this session.
-    Each finished job writes its answer to the cache, so clicking again
-    naturally advances to the next engine. When all engines are answered the
-    job is returned done with from_cache=true.
+    Default: query only the FIRST engine in the effective engine order
+    (``order`` param if given, else the server's current engine_order;
+    default shazam -> ncm -> aha -> acrcloud) that has no cached answer
+    this session. Each finished job writes its answer to the cache, so
+    clicking again naturally advances to the next engine. When all
+    engines are answered the job is returned done with from_cache=true.
 
     Query params:
         ts: Timestamp of the row to identify (e.g. "1:30")
         fresh: "1" to bypass the cache and ask all engines again
+        order: Comma-separated engine order (user-reordered in the panel)
     """
     ts = request.query.get('ts')
     if not ts:
@@ -1918,7 +1952,12 @@ async def handle_identify_all_start(request: web.Request) -> web.Response:
         acrcloud = None
 
     fresh = str(request.query.get('fresh', '')).lower() in ('1', 'true', 'yes')
-    cached, missing = cached_ident_results(ts, prep["gap"], fresh=fresh)
+    order_param = request.query.get('order')
+    if order_param:
+        engine_order = list(normalize_engine_order(order_param))
+    else:
+        engine_order = list(normalize_engine_order(state.engine_order))
+    cached, missing = cached_ident_results(ts, prep["gap"], fresh=fresh, order=engine_order)
 
     # Engines that are disabled or already known-blocked never spend a
     # request, so treat them as answered and let the pipeline move past them.
@@ -1964,6 +2003,7 @@ async def handle_identify_all_start(request: web.Request) -> web.Response:
         "found": {engine: False for engine in IDENT_ENGINES},
         "results": None, "error": None, "cancelled": False,
         "cached": cached, "query_engines": missing, "from_cache": False,
+        "engine_order": engine_order,
         "started_at": time.time(),
     }
     _identify_jobs[job_id] = job
@@ -1972,7 +2012,7 @@ async def handle_identify_all_start(request: web.Request) -> web.Response:
         # Every engine already answered this session: no ffmpeg, no network.
         job["done"] = True
         job["finished_at"] = time.time()
-        job["results"] = {label: cached[label] for label in IDENT_ENGINES}
+        job["results"] = {label: cached[label] for label in engine_order}
         job["from_cache"] = True
         job["stage"] = "cached"
         job["engines"] = {
@@ -2008,6 +2048,7 @@ async def handle_identify_all_start(request: web.Request) -> web.Response:
         "status": "ok", "job": job_id, "ts": ts, "total": total,
         "aha_enabled": aha_enabled, "from_cache": job["from_cache"],
         "engine": missing[0] if missing else None,
+        "engine_order": engine_order,
     })
 
 
@@ -2033,6 +2074,7 @@ async def handle_identify_all_job(request: web.Request) -> web.Response:
         "from_cache": bool(job.get("from_cache")),
         "remaining_engines": job.get("remaining_engines", []),
         "engine": (job.get("query_engines") or [None])[0],
+        "engine_order": job.get("engine_order") or list(state.engine_order),
     }
     if job.get("error"):
         payload["job_error"] = job["error"]
@@ -2170,6 +2212,7 @@ def create_app() -> web.Application:
     app.router.add_get('/musicbrainz_detail', handle_musicbrainz_detail)
     app.router.add_get('/update_result', handle_update_result)
     app.router.add_get('/song_key_from_display', handle_song_key_from_display)
+    app.router.add_get('/set_engine_order', handle_set_engine_order)
     app.router.add_get('/identify_all_start', handle_identify_all_start)
     app.router.add_get('/identify_all_job', handle_identify_all_job)
     app.router.add_get('/identify_all_cancel', handle_identify_all_cancel)

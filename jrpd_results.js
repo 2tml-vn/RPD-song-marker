@@ -28,6 +28,56 @@ const JRPD_SPEED_STEP = 0.25;
 let jrpdSpeedRestoreRate = null; // saved rate while forced to 1.0×; null = no override
 let jrpdSpeedVideoRef = null;    // video element the ratechange listener is bound to
 
+// ---- Identification engine order (user-reorderable) ----
+// Single definition table shared by the ordering dialog, the re-identify
+// modal, and jrpdEngineLabel(). The chosen order lives in the panel prefs
+// (localStorage), is sent to the server per re-identify click, pushed to a
+// running server via /set_engine_order, and carried into a cold-launched
+// pipeline via the jrpd:// URL (see jrpdStartClicked).
+const JRPD_ENGINE_DEFS = [
+    { key: "shazam", emoji: "🎵", label: "Shazam", color: "#ab47bc" },
+    { key: "ncm", emoji: "🎧", label: "NetEase Cloud Music", color: "#e60026" },
+    { key: "aha", emoji: "🅰️", label: "AHA Music", color: "#26a69a" },
+    { key: "acrcloud", emoji: "☁️", label: "ACRCloud", color: "#42a5f5" },
+];
+const JRPD_DEFAULT_ENGINE_ORDER = JRPD_ENGINE_DEFS.map(d => d.key);
+
+/** Normalize an engine order to a permutation of the known engines. */
+function jrpdNormalizeEngineOrder(value) {
+    const tokens = Array.isArray(value) ? value : String(value || "").split(",");
+    const order = [];
+    tokens.forEach(tok => {
+        const key = String(tok || "").trim().toLowerCase();
+        if (JRPD_DEFAULT_ENGINE_ORDER.includes(key) && !order.includes(key)) order.push(key);
+    });
+    JRPD_DEFAULT_ENGINE_ORDER.forEach(key => { if (!order.includes(key)) order.push(key); });
+    return order;
+}
+
+/** The user's saved engine order (sanitized; default if unset/corrupt). */
+function jrpdGetEngineOrder() {
+    try {
+        return jrpdNormalizeEngineOrder(loadPanelPrefs().engineOrder);
+    } catch (e) {
+        return jrpdNormalizeEngineOrder(null);
+    }
+}
+
+/**
+ * Persist a new engine order and best-effort sync a running server (the
+ * auto pass reads server-side state per row). Offline failures are silent:
+ * localStorage is authoritative and the order is re-sent on ▶ Start / 🔍.
+ */
+function jrpdSetEngineOrder(order) {
+    const normalized = jrpdNormalizeEngineOrder(order);
+    savePanelPrefs({ engineOrder: normalized });
+    try {
+        reviewFetch(getReviewServerUrl() + `/set_engine_order?order=${encodeURIComponent(normalized.join(","))}`)
+            .catch(() => {});
+    } catch (e) { /* server offline — pref is already saved */ }
+    return normalized;
+}
+
 // ---- Server URL helpers (YouTube loopback vs Bilibili LAN) ----
 function getReviewServerUrl() {
     if (typeof jrpdGetServerBase === "function") return jrpdGetServerBase();
@@ -116,7 +166,8 @@ function jrpdStartClicked() {
     // Anchor click → external protocol launch; the page does not navigate.
     try {
         const a = document.createElement("a");
-        a.href = "jrpd://" + encodeURIComponent(vidId);
+        a.href = "jrpd://" + encodeURIComponent(vidId)
+            + "?order=" + encodeURIComponent(jrpdGetEngineOrder().join(","));
         document.body.appendChild(a);
         a.click();
         a.remove();
@@ -659,7 +710,8 @@ function identifyRowWithAll(ts, btn, fresh = false) {
     refreshAcrButtons();
     showToast(fresh ? `Fresh scan of ${ts} starting…` : `Checking next engine for ${ts}…`, "#1565c0");
     const freshParam = fresh ? "&fresh=1" : "";
-    reviewFetch(getReviewServerUrl() + `/identify_all_start?ts=${encodeURIComponent(ts)}${freshParam}`)
+    const orderParam = "&order=" + encodeURIComponent(jrpdGetEngineOrder().join(","));
+    reviewFetch(getReviewServerUrl() + `/identify_all_start?ts=${encodeURIComponent(ts)}${freshParam}${orderParam}`)
     .then(r => {
         if (!r.ok) throw new Error("HTTP " + r.status);
         return r.json();
@@ -937,6 +989,105 @@ function applyIdentifyChoice(ts, song, source, overlay) {
 }
 
 /**
+ * Show the engine-ordering dialog: ↑/↓ buttons reorder the identification
+ * engines. Changes apply immediately (saved to panel prefs and pushed to a
+ * running server), affecting the auto pass for not-yet-processed rows, the
+ * 🔍 one-engine-per-click order, and the re-identify modal card order.
+ */
+function showEngineOrderDialog() {
+    try {
+        document.querySelectorAll(".jrpd-engine-order-overlay").forEach(el => el.remove());
+
+        const overlay = document.createElement("div");
+        overlay.className = "jrpd-engine-order-overlay";
+        overlay.style.cssText = "position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.7); z-index: 10001; display: flex; align-items: center; justify-content: center;";
+
+        const modal = document.createElement("div");
+        modal.style.cssText = "background: #1e1e30; color: #eee; padding: 18px 20px; border-radius: 10px; min-width: 340px; max-width: 92vw; box-shadow: 0 4px 24px rgba(0,0,0,0.8); font-size: 12px; line-height: 1.6;";
+
+        const title = document.createElement("h3");
+        title.style.cssText = "margin: 0 0 6px 0; color: #82b1ff; font-size: 14px;";
+        title.textContent = "⚙ Engine ordering";
+        modal.appendChild(title);
+
+        const hint = document.createElement("div");
+        hint.style.cssText = "color: #888; font-size: 11px; margin-bottom: 10px;";
+        hint.textContent = "Engines are tried in this order — first match wins in the auto pass, and 🔍 re-identify asks one engine per click in this order. Changes save immediately.";
+        modal.appendChild(hint);
+
+        const list = document.createElement("div");
+        modal.appendChild(list);
+
+        const renderRows = () => {
+            const order = jrpdGetEngineOrder();
+            list.textContent = "";
+            order.forEach((key, idx) => {
+                const def = JRPD_ENGINE_DEFS.find(d => d.key === key);
+                const row = document.createElement("div");
+                row.style.cssText = `display: flex; align-items: center; gap: 8px; border: 1px solid ${def.color}; border-radius: 8px; padding: 8px 10px; margin-bottom: 8px; background: #23233a;`;
+
+                const pos = document.createElement("span");
+                pos.textContent = `${idx + 1}.`;
+                pos.style.cssText = "color: #888; min-width: 18px; text-align: right;";
+                row.appendChild(pos);
+
+                const name = document.createElement("span");
+                name.textContent = `${def.emoji} ${def.label}`;
+                name.style.cssText = `font-weight: bold; color: ${def.color}; flex: 1;`;
+                row.appendChild(name);
+
+                const move = (dir) => {
+                    const next = jrpdGetEngineOrder();
+                    const other = idx + dir;
+                    if (other < 0 || other >= next.length) return;
+                    [next[idx], next[other]] = [next[other], next[idx]];
+                    const saved = jrpdSetEngineOrder(next);
+                    renderRows();
+                    showToast(`Engine order: ${saved.map(k => jrpdEngineLabel(k)).join(" → ")}`, "#1565c0");
+                };
+                [["↑", -1, "Move earlier"], ["↓", 1, "Move later"]].forEach(([text, dir, verb]) => {
+                    const btn = document.createElement("button");
+                    btn.textContent = text;
+                    btn.title = `${verb} (${def.label})`;
+                    btn.disabled = (dir < 0 && idx === 0) || (dir > 0 && idx === order.length - 1);
+                    btn.style.cssText = `padding: 3px 10px; background: ${btn.disabled ? "#444" : "#0f3460"}; color: ${btn.disabled ? "#888" : "white"}; border: none; border-radius: 4px; cursor: ${btn.disabled ? "not-allowed" : "pointer"}; font-weight: bold;`;
+                    btn.onclick = () => move(dir);
+                    row.appendChild(btn);
+                });
+
+                list.appendChild(row);
+            });
+        };
+        renderRows();
+
+        const footBar = document.createElement("div");
+        footBar.style.cssText = "display: flex; gap: 8px; justify-content: flex-end; margin-top: 4px;";
+        const resetBtn = document.createElement("button");
+        resetBtn.textContent = "Reset to default";
+        resetBtn.title = `Default order: ${JRPD_DEFAULT_ENGINE_ORDER.map(k => jrpdEngineLabel(k)).join(" → ")}`;
+        resetBtn.style.cssText = "padding: 6px 14px; background: #0f3460; color: white; border: none; border-radius: 4px; cursor: pointer;";
+        resetBtn.onclick = () => {
+            jrpdSetEngineOrder(JRPD_DEFAULT_ENGINE_ORDER.slice());
+            renderRows();
+            showToast("Engine order reset to default", "#1565c0");
+        };
+        footBar.appendChild(resetBtn);
+        const closeBtn = document.createElement("button");
+        closeBtn.textContent = "Close";
+        closeBtn.style.cssText = "padding: 6px 14px; background: #555; color: white; border: none; border-radius: 4px; cursor: pointer;";
+        closeBtn.onclick = () => overlay.remove();
+        footBar.appendChild(closeBtn);
+        modal.appendChild(footBar);
+
+        overlay.appendChild(modal);
+        overlay.addEventListener("mousedown", (e) => { if (e.target === overlay) overlay.remove(); });
+        (typeof jrpdOverlayParent === "function" ? jrpdOverlayParent() : document.body).appendChild(overlay);
+    } catch (e) {
+        console.error("JRPD: showEngineOrderDialog failed", e);
+    }
+}
+
+/**
  * Show a modal with the 4 engine results for a row.
  * Each engine card shows its DB-resolved song (if any) plus the raw
  * recognition, and a "Use this" button to apply that engine's song.
@@ -948,12 +1099,10 @@ function applyIdentifyChoice(ts, song, source, overlay) {
 function showIdentifyAllModal(ts, results, fromCache = false, remainingEngines = []) {
     try {
         document.querySelectorAll(".jrpd-identall-modal-overlay").forEach(el => el.remove());
-        const order = [
-            ["shazam", "🎵 Shazam", "#ab47bc"],
-            ["ncm", "🎧 NetEase Cloud Music", "#e60026"],
-            ["aha", "🅰️ AHA Music", "#26a69a"],
-            ["acrcloud", "☁️ ACRCloud", "#42a5f5"],
-        ];
+        const order = jrpdGetEngineOrder().map(key => {
+            const def = JRPD_ENGINE_DEFS.find(d => d.key === key);
+            return [def.key, `${def.emoji} ${def.label}`, def.color];
+        });
         const overlay = document.createElement("div");
         overlay.className = "jrpd-identall-modal-overlay";
         overlay.style.cssText = "position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.7); z-index: 10001; display: flex; align-items: center; justify-content: center;";
@@ -1081,7 +1230,7 @@ function showIdentifyAllModal(ts, results, fromCache = false, remainingEngines =
         hint.style.cssText = "color: #888; font-size: 11px; margin-bottom: 10px;";
         hint.textContent = fromCache
             ? "All engines already tried this session — no calls were made. Use “Rescan” for fresh results. Nothing is written until you press “Use this”."
-            : "One engine per click: Shazam → NetEase → AHA → ACRCloud. “Try next” runs the next untried engine in the background. Nothing is written until you press “Use this”.";
+            : `One engine per click: ${jrpdGetEngineOrder().map(k => jrpdEngineLabel(k)).join(" → ")}. “Try next” runs the next untried engine in the background. Nothing is written until you press “Use this”.`;
         modal.appendChild(hint);
 
         const footBar = document.createElement("div");
@@ -1589,6 +1738,18 @@ function createResultsPanel() {
         "Decrease speed by 0.25×", () => jrpdStepSpeed(-JRPD_SPEED_STEP)));
     speedBar.appendChild(mkSpeedBtn("jrpd-speed-up-btn", "+",
         "Increase speed by 0.25×", () => jrpdStepSpeed(JRPD_SPEED_STEP)));
+
+    // Engine ordering — opens a dialog to reorder the identification engines.
+    // Lives in this always-visible strip (like the speed controls) rather
+    // than the collapsible secondary header controls.
+    const engineOrderBtn = document.createElement("button");
+    engineOrderBtn.id = "jrpd-engine-order-btn";
+    engineOrderBtn.textContent = "⚙ Engine ordering";
+    engineOrderBtn.title = "Reorder the identification engines (auto pass + 🔍 re-identify)";
+    engineOrderBtn.style.cssText = "margin-left: auto; padding: 2px 8px; background: #0f3460; color: #eee; border: 1px solid #444; border-radius: 3px; cursor: pointer; font-size: 11px; font-weight: bold;";
+    engineOrderBtn.onclick = showEngineOrderDialog;
+    speedBar.appendChild(engineOrderBtn);
+
     panel.appendChild(speedBar);
     jrpdRefreshSpeedControls();
 
@@ -2133,11 +2294,12 @@ if (typeof window !== "undefined") {
  * canonical song text) is deliberately left alone.
  */
 function jrpdEngineLabel(key) {
-    return ({ shazam: "Shazam", ncm: "NetEase Cloud Music", aha: "AHA Music", acrcloud: "ACRCloud" })[key] || key || "engine";
+    const def = JRPD_ENGINE_DEFS.find(d => d.key === key);
+    return (def && def.label) || key || "engine";
 }
 
 function jrpdRowSourceTitle(ts, isProcessing, isGap) {
-    if (isProcessing) return "Identifying… (Shazam → NetEase → AHA → ACRCloud)";
+    if (isProcessing) return `Identifying… (${jrpdGetEngineOrder().map(k => jrpdEngineLabel(k)).join(" → ")})`;
     if (!ts) return "";
     const engine = (typeof jrpdRowSources !== "undefined" && jrpdRowSources[ts]) || "";
     if (engine) return "Source: " + jrpdEngineLabel(engine);

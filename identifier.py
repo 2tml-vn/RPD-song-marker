@@ -1,6 +1,7 @@
 """
 Song identification logic for JRPD marker system.
-Pipeline: Shazam -> NetEase (ncmrecognize) -> AHA Music -> ACRCloud.
+Pipeline: engines in config order (default Shazam -> NetEase
+(ncmrecognize) -> AHA Music -> ACRCloud).
 """
 import asyncio
 import subprocess
@@ -13,6 +14,7 @@ import acrcloud
 import aha_api
 import ncm_api
 from config import ACR_CONFIG, AHA_CONFIG, NCM_CONFIG, SHAZAM_CONFIG
+from config import ENGINE_ORDER, normalize_engine_order
 from song_resolver import resolve_song_name
 from shazam_client import ShazamRateLimitedError, call_shazam
 import shared_utils
@@ -546,11 +548,12 @@ async def identify_song(
     is_last_segment: bool = False,
     target: str = "",
     on_engine_result=None,
+    engine_order=None,
 ) -> str:
     """
-    Identify a song from an audio segment. Pipeline order:
-    Shazam -> NetEase (ncmrecognize) -> AHA Music -> ACRCloud,
-    stopping at the first resolved match.
+    Identify a song from an audio segment. Engines run in ``engine_order``
+    (default: config ENGINE_ORDER, i.e. Shazam -> NetEase (ncmrecognize)
+    -> AHA Music -> ACRCloud), stopping at the first resolved match.
 
     Args:
         shazam: Shazam client instance
@@ -566,6 +569,8 @@ async def identify_song(
             window=..., disabled=..., blocked=...). Used to cache the answers
             for later re-identification. Engines skipped by an earlier match
             are never reported, so their cache slots stay empty.
+        engine_order: Optional engine order (comma string or iterable);
+            normalized against the known engines. None = config default.
 
     Returns:
         The formatted display name string or "Unidentified"
@@ -589,61 +594,73 @@ async def identify_song(
 
     logger.debug("[IDENTIFY] Sliding windows: %s", sliding_windows)
 
-    # Phase 1: Shazam Identification
-    logger.info("[IDENTIFY] Phase 1: Shazam Identification")
+    order = (
+        normalize_engine_order(engine_order)
+        if engine_order is not None
+        else ENGINE_ORDER
+    )
+    logger.debug("[IDENTIFY] Engine order: %s", " -> ".join(order))
 
-    shazam_raw: list = []
-    shazam_rate_limited = False
-    for i, (offset, d) in enumerate(sliding_windows):
-        logger.info(" [Shazam] Window %d/%d: extract @ %.1fs (offset +%.1fs, dur %.1fs)", i+1, len(sliding_windows), current_sec + offset, offset, d)
-
-        temp_name = snippets_dir / f"seg_{int(time.time())}_shazam.wav"
+    def _cleanup(temp_name):
         try:
-            result = await _identify_with_shazam(
-                shazam, shazam_en, temp_name, current_sec, offset, audio_path,
-                sliding_windows, i, collect_raw=shazam_raw,
-            )
-            if result:
-                logger.info(" [Shazam] SUCCESS on window %d: %s", i+1, result)
-                _report("shazam", shazam_raw, song=result, window=i + 1)
-                return result
-            else:
-                logger.debug(" [Shazam] No match on window %d", i+1)
-        except ShazamRateLimitedError as e:
-            # Safety net: recognize() now waits and retries a 429 itself, so
-            # this only fires if a future Shazam path raises outside that loop.
-            # Skip the remaining windows, report the phase as blocked, and let
-            # NCM/AHA/ACRCloud answer this row.
-            shazam_rate_limited = True
-            logger.warning(
-                " [Shazam] %s — skipping remaining %d window(s), falling to NCM",
-                e, len(sliding_windows) - i - 1,
-            )
-            break
-        finally:
-            # Cleanup temp file
             if temp_name.exists():
-                try:
-                    temp_name.unlink()
-                except OSError as e:
-                    logger.warning("Could not remove temp file %s: %s", temp_name, e)
+                temp_name.unlink()
+        except OSError as e:
+            logger.warning("Could not remove temp file %s: %s", temp_name, e)
 
-    # Shazam ran every window without a DB match — cache that definitive
-    # "no match" (including any raw hints) so re-identify won't re-ask it.
-    # A 429 is a blocked phase rather than a definitive no-match.
-    _report("shazam", shazam_raw, blocked="rate_limited" if shazam_rate_limited else None)
+    async def _phase_shazam(phase_no):
+        logger.info("[IDENTIFY] Phase %d: Shazam Identification", phase_no)
+        shazam_raw: list = []
+        shazam_rate_limited = False
+        for i, (offset, d) in enumerate(sliding_windows):
+            logger.info(" [Shazam] Window %d/%d: extract @ %.1fs (offset +%.1fs, dur %.1fs)", i+1, len(sliding_windows), current_sec + offset, offset, d)
 
-    # Phase 2: NetEase Cloud Music (ncmrecognize CLI, local fingerprint)
-    ncm_raw: list = []
-    ncm_blocked = None
-    if ncm_api.rate_limited():
-        logger.warning("[IDENTIFY] Phase 2 (NCM) skipped — risk-control cooldown active")
-        _report("ncm", ncm_raw, blocked="cooldown")
-    elif not NCM_CONFIG.get('enabled', True):
-        logger.debug("[IDENTIFY] Phase 2 (NCM) disabled via config, skipping")
-        _report("ncm", [], disabled=True)
-    else:
-        logger.info("[IDENTIFY] Phase 2: NetEase Cloud Music")
+            temp_name = snippets_dir / f"seg_{int(time.time())}_shazam.wav"
+            try:
+                result = await _identify_with_shazam(
+                    shazam, shazam_en, temp_name, current_sec, offset, audio_path,
+                    sliding_windows, i, collect_raw=shazam_raw,
+                )
+                if result:
+                    logger.info(" [Shazam] SUCCESS on window %d: %s", i+1, result)
+                    _report("shazam", shazam_raw, song=result, window=i + 1)
+                    return result
+                else:
+                    logger.debug(" [Shazam] No match on window %d", i+1)
+            except ShazamRateLimitedError as e:
+                # Safety net: recognize() now waits and retries a 429 itself, so
+                # this only fires if a future Shazam path raises outside that loop.
+                # Skip the remaining windows, report the phase as blocked, and let
+                # the next engine answer this row.
+                shazam_rate_limited = True
+                logger.warning(
+                    " [Shazam] %s — skipping remaining %d window(s), falling through",
+                    e, len(sliding_windows) - i - 1,
+                )
+                break
+            finally:
+                _cleanup(temp_name)
+
+        # Shazam ran every window without a DB match — cache that definitive
+        # "no match" (including any raw hints) so re-identify won't re-ask it.
+        # A 429 is a blocked phase rather than a definitive no-match.
+        _report("shazam", shazam_raw, blocked="rate_limited" if shazam_rate_limited else None)
+        return None
+
+    async def _phase_ncm(phase_no):
+        # NetEase Cloud Music (ncmrecognize CLI, local fingerprint)
+        ncm_raw: list = []
+        ncm_blocked = None
+        if ncm_api.rate_limited():
+            logger.warning("[IDENTIFY] Phase %d (NCM) skipped — risk-control cooldown active", phase_no)
+            _report("ncm", ncm_raw, blocked="cooldown")
+            return None
+        if not NCM_CONFIG.get('enabled', True):
+            logger.debug("[IDENTIFY] Phase %d (NCM) disabled via config, skipping", phase_no)
+            _report("ncm", [], disabled=True)
+            return None
+
+        logger.info("[IDENTIFY] Phase %d: NetEase Cloud Music", phase_no)
         for i, (offset, d) in enumerate(sliding_windows):
             logger.info(" [NCM] Window %d/%d: extract @ %.1fs (offset +%.1fs, dur %.1fs)", i+1, len(sliding_windows), current_sec + offset, offset, d)
 
@@ -657,7 +674,7 @@ async def identify_song(
                 except ncm_api.NcmThrottledError as e:
                     ncm_blocked = "cooldown"
                     logger.warning(
-                        "[IDENTIFY] NCM throttled (%s) — skipping remaining %d window(s), falling to AHA",
+                        "[IDENTIFY] NCM throttled (%s) — skipping remaining %d window(s), falling through",
                         e.reason, len(sliding_windows) - i - 1,
                     )
                     break
@@ -668,25 +685,27 @@ async def identify_song(
                 else:
                     logger.debug(" [NCM] No match on window %d", i+1)
             finally:
-                if temp_name.exists():
-                    try:
-                        temp_name.unlink()
-                    except OSError as e:
-                        logger.warning("Could not remove temp file %s: %s", temp_name, e)
+                _cleanup(temp_name)
         _report("ncm", ncm_raw, blocked=ncm_blocked)
+        return None
 
-    # Phase 3: AHA Music Fallback (public ACRCloud-DB proxy, no credentials)
-    aha_raw: list = []
-    aha_blocked = None
-    if aha_api.rate_limited():
-        # A full 429 ladder was already confirmed this process. Skip the
-        # whole phase without a single HTTP request; report "cooldown" so
-        # the cache slot is filled (no re-ask) without a duplicate toast.
-        logger.warning("[IDENTIFY] Phase 3 (AHA) skipped — rate-limited earlier this process")
-        _report("aha", aha_raw, blocked="cooldown")
-    elif AHA_CONFIG.get('enabled', True):
-        logger.info("[IDENTIFY] Phase 3: AHA Music Fallback")
+    async def _phase_aha(phase_no):
+        # AHA Music (public ACRCloud-DB proxy, no credentials)
+        aha_raw: list = []
+        aha_blocked = None
+        if aha_api.rate_limited():
+            # A full 429 ladder was already confirmed this process. Skip the
+            # whole phase without a single HTTP request; report "cooldown" so
+            # the cache slot is filled (no re-ask) without a duplicate toast.
+            logger.warning("[IDENTIFY] Phase %d (AHA) skipped — rate-limited earlier this process", phase_no)
+            _report("aha", aha_raw, blocked="cooldown")
+            return None
+        if not AHA_CONFIG.get('enabled', True):
+            logger.debug("[IDENTIFY] Phase %d (AHA) disabled via config, skipping", phase_no)
+            _report("aha", [], disabled=True)
+            return None
 
+        logger.info("[IDENTIFY] Phase %d: AHA Music Fallback", phase_no)
         for i, (offset, d) in enumerate(sliding_windows):
             logger.info(" [AHA] Window %d/%d: extract @ %.1fs (offset +%.1fs, dur %.1fs)", i+1, len(sliding_windows), current_sec + offset, offset, d)
 
@@ -704,7 +723,7 @@ async def identify_song(
                     aha_api.mark_rate_limited()
                     aha_blocked = "rate_limited"
                     logger.warning(
-                        "[IDENTIFY] AHA rate-limited (HTTP 429 x%d) — skipping remaining %d AHA window(s) this pass, falling to ACRCloud",
+                        "[IDENTIFY] AHA rate-limited (HTTP 429 x%d) — skipping remaining %d AHA window(s) this pass, falling through",
                         e.attempts, len(sliding_windows) - i - 1,
                     )
                     break
@@ -715,65 +734,67 @@ async def identify_song(
                 else:
                     logger.debug(" [AHA] No match on window %d", i+1)
             finally:
-                # Cleanup temp file
-                if temp_name.exists():
-                    try:
-                        temp_name.unlink()
-                    except OSError as e:
-                        logger.warning("Could not remove temp file %s: %s", temp_name, e)
+                _cleanup(temp_name)
         _report("aha", aha_raw, blocked=aha_blocked)
-    else:
-        logger.debug("[IDENTIFY] Phase 3 (AHA) disabled via config, skipping")
-        _report("aha", [], disabled=True)
+        return None
 
-    # Phase 4: ACRCloud Fallback
-    logger.info("[IDENTIFY] Phase 4: ACRCloud Fallback")
+    async def _phase_acrcloud(phase_no):
+        logger.info("[IDENTIFY] Phase %d: ACRCloud Fallback", phase_no)
 
-    acr_raw: list = []
-    acr_blocked = None
-    if acrcloud.quota_exhausted():
-        # A previous ACR call this process already confirmed the account
-        # limit (code 3003). Skip the whole phase without new requests.
-        logger.warning("[IDENTIFY] ACRCloud quota already exhausted (3003) this run — skipping ACR fallback phase")
-        _report("acrcloud", acr_raw, blocked="quota_exceeded")
-        logger.info(" [FINAL RESULT] Unidentified")
-        return "Unidentified"
+        acr_raw: list = []
+        acr_blocked = None
+        if acrcloud.quota_exhausted():
+            # A previous ACR call this process already confirmed the account
+            # limit (code 3003). Skip the whole phase without new requests.
+            # (Falling through, unlike the old fixed order where ACRCloud
+            # was always last and could return "Unidentified" at once.)
+            logger.warning("[IDENTIFY] ACRCloud quota already exhausted (3003) this run — skipping ACR fallback phase")
+            _report("acrcloud", acr_raw, blocked="quota_exceeded")
+            return None
 
-    for i, (offset, d) in enumerate(sliding_windows):
-        logger.info(" [ACRCloud] Window %d/%d: extract @ %.1fs (offset +%.1fs, dur %.1fs)", i+1, len(sliding_windows), current_sec + offset, offset, d)
+        for i, (offset, d) in enumerate(sliding_windows):
+            logger.info(" [ACRCloud] Window %d/%d: extract @ %.1fs (offset +%.1fs, dur %.1fs)", i+1, len(sliding_windows), current_sec + offset, offset, d)
 
-        temp_name = snippets_dir / f"seg_{int(time.time())}_acr.wav"
-        try:
+            temp_name = snippets_dir / f"seg_{int(time.time())}_acr.wav"
             try:
-                result = await _identify_with_acrcloud(
-                    shazam_en, temp_name, current_sec, offset, audio_path,
-                    sliding_windows, i, collect_raw=acr_raw,
-                )
-            except acrcloud.AcrQuotaExceededError as e:
-                # Account limit confirmed live: stop re-firing ACR for
-                # the remaining windows of THIS pass; the module-level
-                # flag now also blocks every later call this process.
-                acrcloud._quota_exhausted = True
-                acr_blocked = "quota_exceeded"
-                logger.warning(
-                    "[IDENTIFY] ACRCloud quota exceeded (code %s) — skipping remaining %d ACR window(s) this pass",
-                    e.code, len(sliding_windows) - i - 1,
-                )
-                break
-            if result:
-                logger.info(" [ACRCloud] SUCCESS on window %d: %s", i+1, result)
-                _report("acrcloud", acr_raw, song=result, window=i + 1)
-                return result
-            else:
-                logger.debug(" [ACRCloud] No match on window %d", i+1)
-        finally:
-            # Cleanup temp file
-            if temp_name.exists():
                 try:
-                    temp_name.unlink()
-                except OSError as e:
-                    logger.warning("Could not remove temp file %s: %s", temp_name, e)
+                    result = await _identify_with_acrcloud(
+                        shazam_en, temp_name, current_sec, offset, audio_path,
+                        sliding_windows, i, collect_raw=acr_raw,
+                    )
+                except acrcloud.AcrQuotaExceededError as e:
+                    # Account limit confirmed live: stop re-firing ACR for
+                    # the remaining windows of THIS pass; the module-level
+                    # flag now also blocks every later call this process.
+                    acrcloud._quota_exhausted = True
+                    acr_blocked = "quota_exceeded"
+                    logger.warning(
+                        "[IDENTIFY] ACRCloud quota exceeded (code %s) — skipping remaining %d ACR window(s) this pass",
+                        e.code, len(sliding_windows) - i - 1,
+                    )
+                    break
+                if result:
+                    logger.info(" [ACRCloud] SUCCESS on window %d: %s", i+1, result)
+                    _report("acrcloud", acr_raw, song=result, window=i + 1)
+                    return result
+                else:
+                    logger.debug(" [ACRCloud] No match on window %d", i+1)
+            finally:
+                _cleanup(temp_name)
 
-    _report("acrcloud", acr_raw, blocked=acr_blocked)
+        _report("acrcloud", acr_raw, blocked=acr_blocked)
+        return None
+
+    phases = {
+        "shazam": _phase_shazam,
+        "ncm": _phase_ncm,
+        "aha": _phase_aha,
+        "acrcloud": _phase_acrcloud,
+    }
+    for phase_no, engine in enumerate(order, start=1):
+        result = await phases[engine](phase_no)
+        if result:
+            return result
+
     logger.info(" [FINAL RESULT] Unidentified")
     return "Unidentified"

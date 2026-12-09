@@ -64,6 +64,38 @@ def parse_video_id(raw: str) -> str:
     return v
 
 
+def parse_engine_order(raw: str) -> str:
+    """Extract/normalize ?order=a,b,c from a jrpd:// URL ("" if absent).
+
+    The browser panel appends its saved engine order so a cold-launched
+    pipeline's auto pass starts with the user's ordering. Normalized via
+    config.normalize_engine_order so both sides agree on the permutation.
+    """
+    m = re.search(r"[?&]order=([^&\s\"']+)", raw or "")
+    if not m:
+        return ""
+    try:
+        from urllib.parse import unquote
+        value = unquote(m.group(1))
+    except Exception:
+        value = m.group(1)
+    try:
+        from config import normalize_engine_order
+        return ",".join(normalize_engine_order(value))
+    except Exception:
+        known = ("shazam", "ncm", "aha", "acrcloud")
+        out = [t.strip().lower() for t in value.split(",")]
+        out = [t for t in dict.fromkeys(out) if t in known]
+        out += [k for k in known if k not in out]
+        return ",".join(out)
+
+
+def strip_engine_order_param(raw: str) -> str:
+    """Remove the ?order=... param so it cannot pollute the video ID."""
+    cleaned = re.sub(r"[?&]order=[^&\s\"']*", "", raw or "")
+    return cleaned.rstrip("?&")
+
+
 def port_in_use(port: int = PORT, host: str = BIND_HOST, timeout: float = 0.5) -> bool:
     """True when something already accepts connections on the pipeline port."""
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
@@ -80,12 +112,14 @@ def pause(msg: str = "Press Enter to close..."):
 
 def main() -> int:
     raw = sys.argv[1] if len(sys.argv) > 1 else ""
-    vid = parse_video_id(raw)
+    engine_order = parse_engine_order(raw)
+    vid = parse_video_id(strip_engine_order_param(raw))
 
     if os.environ.get("JRPD_PROTOCOL_DRY_RUN"):
-        print(f"[DRY RUN] raw={raw!r} -> video_id={vid!r}")
+        print(f"[DRY RUN] raw={raw!r} -> video_id={vid!r} engine_order={engine_order!r}")
         if vid and PIPELINE.exists() and not port_in_use():
-            print(f"[DRY RUN] would run: {sys.executable} {PIPELINE} {vid} (cwd={BASE_DIR})")
+            print(f"[DRY RUN] would run: {sys.executable} {PIPELINE} {vid} (cwd={BASE_DIR})"
+                  + (f" JRPD_ENGINE_ORDER={engine_order}" if engine_order else ""))
         return 0
 
     if not vid:
@@ -106,11 +140,16 @@ def main() -> int:
         pause()
         return 0
 
-    print(f"[JRPD] Starting: python label_marks_complete.py {vid}")
+    print(f"[JRPD] Starting: python label_marks_complete.py {vid}"
+          + (f" (engine order: {engine_order})" if engine_order else ""))
     try:
+        child_env = dict(os.environ)
+        if engine_order:
+            child_env["JRPD_ENGINE_ORDER"] = engine_order
         proc = subprocess.Popen(
             [sys.executable, str(PIPELINE), vid],
             cwd=str(BASE_DIR),
+            env=child_env,
         )
     except OSError as e:
         print(f"[JRPD] Failed to start the pipeline: {e}")

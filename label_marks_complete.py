@@ -121,6 +121,14 @@ async def main():
         if server.state.results[m] is None:
             server.state.results[m] = "Processing..."
 
+    # Engine pipeline order: from JRPD_ENGINE_ORDER (panel pref carried via
+    # jrpd:// by jrpd_protocol.py) or the built-in default. The panel can
+    # still change it live via /set_engine_order; identify_song reads
+    # server.state.engine_order fresh for every row.
+    from config import ENGINE_ORDER as _CONFIG_ENGINE_ORDER
+    server.state.engine_order = list(_CONFIG_ENGINE_ORDER)
+    logger.info(f"[START] Engine order: {' -> '.join(server.state.engine_order)}")
+
     # Start HTTP server in thread
     server.state.main_loop = asyncio.get_running_loop()
     server.state.review_done_event = asyncio.Event()
@@ -286,6 +294,7 @@ async def main():
                     shazam, shazam_en, audio_path, current_sec, gap, snippets_dir,
                     (idx + 1 == len(sorted_keys)), target,
                     on_engine_result=_cache_auto_engine,
+                    engine_order=list(server.state.engine_order),
                 )
                 if target in server.state.results:
                     display_name = str(found_name) if found_name else "Unidentified"
