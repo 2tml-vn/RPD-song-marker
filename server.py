@@ -100,6 +100,43 @@ def update_results_line(filepath: Path, ts: str, new_content: str) -> bool:
         return False
 
 
+def delete_results_line(filepath: Path, ts: str) -> bool:
+    """
+    Delete every line for a specific timestamp from the results file
+    (the entire row, timestamp included). All other lines — including
+    non-timestamp lines — are preserved verbatim. Never creates the file.
+
+    Returns:
+        True if at least one line for ts was removed, False if the
+        timestamp was not present or on OS error
+    """
+    try:
+        if not filepath.exists():
+            return False
+        with open(filepath, "r", encoding="utf-8") as f:
+            lines = f.readlines()
+
+        new_lines = []
+        removed = False
+        for line in lines:
+            stripped = line.rstrip('\n').rstrip('\r')
+            m = _TIMESTAMP_PATTERN.match(stripped)
+            if m and m.group(1) == ts:
+                removed = True
+            else:
+                new_lines.append(line if line.endswith('\n') else line + '\n')
+
+        if not removed:
+            return False
+
+        with _STATE_FILES_LOCK:
+            with open(filepath, "w", encoding="utf-8", newline='') as f:
+                f.writelines(new_lines)
+        return True
+    except OSError as e:
+        logger.warning(f"Error deleting results line in {filepath}: {e}")
+        return False
+
 
 class JsonFileCache:
     """
@@ -625,6 +662,59 @@ async def handle_update_result(request: web.Request) -> web.Response:
         result["msg"] = str(e)
     except Exception as e:
         logger.warning(f"[UPDATE_RESULT] Unexpected error: {e}")
+        result["status"] = "error"
+        result["msg"] = str(e)
+
+    return await _json_response(result)
+
+
+async def handle_delete_result(request: web.Request) -> web.Response:
+    """Handle /delete_result endpoint — remove an entire row, timestamp included."""
+    ts = request.query.get('ts')
+
+    result = {"status": "ok", "deleted": False, "actions": []}
+
+    if not ts or not state.results_file_path:
+        result["status"] = "error"
+        result["msg"] = "missing params"
+        return await _json_response(result)
+
+    try:
+        logger.info(f"[DELETE_RESULT] Deleting timestamp: '{ts}'")
+        removed_from_file = delete_results_line(Path(state.results_file_path), ts)
+        # The row may exist only in memory (results.txt not flushed yet);
+        # either source counts as deleted.
+        in_state = ts in state.results
+        deleted = removed_from_file or in_state
+
+        # Purge every per-row record so no later save can resurrect the row.
+        state.results.pop(ts, None)
+        state.results_keys.pop(ts, None)
+        state.row_sources.pop(ts, None)
+        state.row_gaps.pop(ts, None)
+        state.flagged_ts.discard(ts)
+        _ident_cache.pop(ts, None)
+        state.gap_ends.pop(ts, None)
+        # A previous row's recorded gap end may point at this ts; drop the
+        # dangling pointer so it falls back to next-mark segment length.
+        for start_ts in [k for k, v in state.gap_ends.items() if v == ts]:
+            state.gap_ends.pop(start_ts, None)
+
+        result["deleted"] = deleted
+        if deleted:
+            result["actions"].append("deleted_row")
+        # Commit points (same as /update_result): progress.json so a quit /
+        # resume cannot resurrect the row, derived file without the row.
+        save_progress_file()
+        refresh_bilibili_results()
+        logger.info(f"[DELETE_RESULT] {ts} deleted={deleted}")
+
+    except OSError as e:
+        logger.warning(f"[DELETE_RESULT] File error: {e}")
+        result["status"] = "error"
+        result["msg"] = str(e)
+    except Exception as e:
+        logger.warning(f"[DELETE_RESULT] Unexpected error: {e}")
         result["status"] = "error"
         result["msg"] = str(e)
 
@@ -2251,6 +2341,7 @@ def create_app() -> web.Application:
     app.router.add_get('/musicbrainz_detail', handle_musicbrainz_detail)
     app.router.add_get('/songs_search', handle_songs_search)
     app.router.add_get('/update_result', handle_update_result)
+    app.router.add_get('/delete_result', handle_delete_result)
     app.router.add_get('/song_key_from_display', handle_song_key_from_display)
     app.router.add_get('/set_engine_order', handle_set_engine_order)
     app.router.add_get('/identify_all_start', handle_identify_all_start)

@@ -51,3 +51,4 @@ test_jrpd_protocol.py
 test_ident_cache.py
 test_songs_search.py
 test_persistence.py
+test_bili_results_rows.py

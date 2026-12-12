@@ -680,6 +680,49 @@ function clearResultRow(ts) {
     });
 }
 
+/**
+ * Delete an entire result row via the server, timestamp included
+ * (unlike clearResultRow, which only blanks the song).
+ * No confirmation: the click is the decision (re-mark with "A" to undo).
+ * If a re-identify job is running for this row it is cancelled first, so
+ * a late job result cannot resurrect the row.
+ * @param {string} ts - Timestamp of the row to delete
+ */
+function deleteResultRow(ts) {
+    if (typeof identifyJobsByTs !== "undefined" && identifyJobsByTs[ts]) {
+        cancelIdentifyJob(ts);
+        // "pending" (start request still in flight) is not cancellable
+        // server-side yet; dropping the registry entry makes the start
+        // handler cancel the freshly created job instead of polling it.
+        delete identifyJobsByTs[ts];
+        refreshAcrButtons();
+    }
+    reviewFetch(getReviewServerUrl() + `/delete_result?ts=${encodeURIComponent(ts)}`)
+    .then(r => r.json())
+    .then(res => {
+        if (res.deleted) {
+            unflagRow(ts);
+            if (typeof jrpdRowSources !== "undefined" && jrpdRowSources) delete jrpdRowSources[ts];
+            if (typeof jrpdRowEnds !== "undefined" && jrpdRowEnds) delete jrpdRowEnds[ts];
+            if (typeof reviewSelectedTs !== "undefined" && reviewSelectedTs === ts) {
+                reviewSelectedTs = null;
+            }
+            // Remove the DOM row immediately (the full re-render below can
+            // be deferred while the pointer hovers the list).
+            if (typeof removeOptimisticResultRow === "function") removeOptimisticResultRow(ts);
+            showToast(`${ts} row deleted`, "#c62828");
+            reviewLastMtime = 0;
+            fetchResultsFile();
+        } else {
+            showToast("Delete failed — timestamp not found", "#c62828");
+        }
+    })
+    .catch(e => {
+        console.error("JRPD: delete row failed", e);
+        showToast("Delete failed", "#c62828");
+    });
+}
+
 // ---- Background re-identify jobs (one at a time) ----
 // ts -> jobId while a job runs. The slot is occupied as "pending" the
 // moment a start request is fired, so a re-rendered row can never
@@ -2451,6 +2494,18 @@ function createResultRow(entry) {
         clearResultRow(entry.ts);
     };
     row.appendChild(clearBtn);
+
+    // Delete-row button (remove the entire row, timestamp included)
+    const deleteBtn = document.createElement("button");
+    deleteBtn.textContent = "🗑️";
+    deleteBtn.title = `Delete entire row ${entry.ts} including timestamp`;
+    deleteBtn.className = "deleteBtn";
+    deleteBtn.style.cssText = "padding: 1px 4px; border: none; border-radius: 3px; cursor: pointer; font-size: 11px; flex-shrink: 0; background: transparent; opacity: 0.7;";
+    deleteBtn.onclick = (e) => {
+        e.stopPropagation();
+        deleteResultRow(entry.ts);
+    };
+    row.appendChild(deleteBtn);
 
     // Re-identify button (all 4 engines: Shazam + NetEase + AHA + ACRCloud, pick result).
     // The job runs in the background, one at a time: while this row's job
