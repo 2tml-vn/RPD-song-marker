@@ -1040,12 +1040,16 @@ def is_bilibili_video_id(video_id: str) -> bool:
 def get_bilibili_video_meta(video_id: str):
     """Fetch source metadata for a Bilibili video from /x/web-interface/view.
 
-    Multi-part session keys (BVxxx_p2) resolve against the base video.
-    Returns {"url", "uploader", "date", "title"} or None on any failure.
+    Multi-part session keys (BVxxx_p2) resolve against the base video for
+    the API call, but the part is kept for the result: the returned "url"
+    links to the actual part (?p=2) and, when the view response lists the
+    part's own title in data.pages, "part_title" carries it so the header
+    can append it to the series title. Returns {"url", "uploader", "date",
+    "title"} (plus "part_title" for multi-part videos) or None on failure.
     """
     if not is_bilibili_video_id(video_id):
         return None
-    base, _part = split_bilibili_part(str(video_id).strip())
+    base, part = split_bilibili_part(str(video_id).strip())
     if base.startswith("BV"):
         params = {"bvid": base}
     elif base.startswith("av"):
@@ -1092,12 +1096,45 @@ def get_bilibili_video_meta(video_id: str):
         date = _datetime.datetime.fromtimestamp(
             pubdate, _datetime.timezone(_datetime.timedelta(hours=8))
         ).strftime("%Y-%m-%d")
-        return {
-            "url": f"bilibili.com/video/{base}",
+        title_text = html.unescape(title)
+        # The view response lists every page of a multi-part upload in
+        # data.pages (like the pagelist API, ordered by part number).
+        # Resolve this session's part against that list: the header link
+        # then points at the actual part, and the part's own title is
+        # carried along for the header heading.
+        pages = data.get("pages")
+        if not isinstance(pages, list):
+            pages = []
+        url = f"bilibili.com/video/{base}"
+        part_title = ""
+        if pages:
+            pid = part or 1
+            if 1 <= pid <= len(pages):
+                if len(pages) > 1:
+                    url += f"?p={pid}"
+                    entry = pages[pid - 1]
+                    if isinstance(entry, dict):
+                        part_title = html.unescape(
+                            str(entry.get("part") or "")).strip()
+                    if part_title == title_text.strip():
+                        part_title = ""
+            else:
+                logger.debug("[META] Bilibili part %s exceeds %s pages; "
+                             "header falls back to the base video",
+                             pid, len(pages))
+        elif part and part > 1:
+            # No page list in the response: trust the session key's part
+            # for the link, but never invent a part title.
+            url += f"?p={part}"
+        meta = {
+            "url": url,
             "uploader": uploader,
             "date": date,
-            "title": html.unescape(title),
+            "title": title_text,
         }
+        if part_title:
+            meta["part_title"] = part_title
+        return meta
     except (ValueError, KeyError, TypeError) as e:
         logger.debug("[META] Bilibili view API metadata malformed: %s", e)
         return None
@@ -1112,11 +1149,19 @@ def format_bilibili_source_footer(meta) -> str:
     The video title comes first, then the three metadata lines, then a
     '~~~' separator before the timestamp rows. No blank lines inside the
     block: the separator is the only boundary the rest of the file needs.
+
+    For a multi-part video, meta carries "part_title" (that part's own
+    title); it is appended to the series title with a single space so the
+    heading names the exact part these rows came from.
     """
     if not meta:
         return ""
+    heading = meta['title']
+    part_title = str(meta.get("part_title") or "").strip()
+    if part_title and part_title != heading.strip():
+        heading = f"{heading.rstrip()} {part_title}"
     return (
-        f"{meta['title']}\n"
+        f"{heading}\n"
         f"Original Bilibili Video: {meta['url']}\n"
         f"Original Uploader: {meta['uploader']}\n"
         f"Original Date Uploaded: {meta['date']}\n"
