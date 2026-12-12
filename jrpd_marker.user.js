@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         JRPD Live Marker Pro
-// @version      8.11
+// @version      8.12
 // @description  Modular userscript for marking songs in YouTube and Bilibili videos
 // @author       Gemini CLI
 // @match        *://*.youtube.com/*
@@ -329,14 +329,6 @@
                     // Live panel refresh: keep results panel updated in real time during marking and review
                     if (typeof isResultsPanelVisible === "function" && isResultsPanelVisible()) {
                         fetchResultsFile();
-                    }
-
-                    // Seek-loop for the active panel gap (works while marking too).
-                    // Never loop an ended video: it must stay ended.
-                    const loopVideo = getVideoElement();
-                    if (loopVideo && reviewLoopActive && !loopVideo.ended && currentGapStart >= 0 && currentGapEnd > currentGapStart && loopVideo.currentTime >= currentGapEnd) {
-                        console.log(`JRPD: Looping gap ${currentGapStart} -> ${currentGapEnd}`);
-                        loopVideo.currentTime = currentGapStart;
                     }
 
                     // One-shot rate-limit warnings raised by the auto pass

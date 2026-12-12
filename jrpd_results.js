@@ -1685,10 +1685,6 @@ function createResultsPanel() {
             left: panel.offsetLeft, 
             top: panel.offsetTop 
         });
-        reviewLoopActive = false;
-        reviewActiveGapTs = null;
-        currentGapStart = -1;
-        currentGapEnd = -1;
         const wasReview = isReviewMode;
         isReviewMode = false;
         closeResultsPanel();
@@ -1706,17 +1702,13 @@ function createResultsPanel() {
     quitBtn.style.cssText = "padding: 2px 8px; background: #c62828; color: white; border: none; border-radius: 3px; cursor: pointer; font-size: 11px; font-weight: bold;";
     quitBtn.onclick = () => {
         if (!confirm("Quit session and delete the local audio file?\n(results.txt, progress.json are kept)")) return;
-        // Save panel position, then the same teardown as Done: disarm gap loops.
+        // Save panel position, then the same teardown as Done.
         jrpdSavePanelGeometry({
             width: panel.offsetWidth,
             height: jrpdPanelPersistHeight(panel),
             left: panel.offsetLeft,
             top: panel.offsetTop
         });
-        reviewLoopActive = false;
-        reviewActiveGapTs = null;
-        currentGapStart = -1;
-        currentGapEnd = -1;
         isReviewMode = false;
         closeResultsPanel();
         reviewFetch(getReviewServerUrl() + "/quit_session")
@@ -2403,51 +2395,19 @@ function createResultRow(entry) {
     // Row clicks are inert; the panel opens only via the ➕ button or the
     // ✏️ button on "Processing..." rows.
 
-    // Play button (seek only — does NOT open the song panel)
+    // Play button (seek only — does NOT open the song panel, does NOT loop)
     const seekBtn = document.createElement("button");
     seekBtn.textContent = "▶";
-    seekBtn.title = `Seek & loop ${entry.ts}`;
-    const isActive = reviewActiveGapTs === entry.ts;
+    seekBtn.title = `Seek to ${entry.ts}`;
     const btnColor = isGap ? "#c62828" : (isProcessing ? "#6d4c00" : "#0f3460");
-    const btnActiveColor = isGap ? "#ff5252" : (isProcessing ? "#ffa000" : "#1a73e8");
-    seekBtn.style.cssText = `padding: 1px 6px; border: none; border-radius: 3px; cursor: pointer; font-size: 11px; flex-shrink: 0; ${isActive ? `background: ${btnActiveColor}; color: white;` : `background: ${btnColor}; color: #ccc;`}`;
-    seekBtn.setAttribute("data-gap-ts", entry.ts);
+    seekBtn.style.cssText = `padding: 1px 6px; border: none; border-radius: 3px; cursor: pointer; font-size: 11px; flex-shrink: 0; background: ${btnColor}; color: #ccc;`;
     seekBtn.onclick = (e) => {
         e.stopPropagation();
         const startSec = parseTimestampToSeconds(entry.ts);
         const video = document.querySelector('video.html5-main-video') || document.querySelector('video');
         if (!video) return;
-
-        if (reviewActiveGapTs === entry.ts) {
-            reviewLoopActive = false;
-            reviewActiveGapTs = null;
-            currentGapStart = -1;
-            currentGapEnd = -1;
-            updateReviewActiveButton(null);
-            return;
-        }
-
         video.currentTime = startSec;
         video.play();
-
-        // Loop end = next mark's ts, read from the live row order. Reading the
-        // DOM (not a snapshot captured at row creation) stays correct after
-        // per-row inserts/removes and partial renders.
-        let endSec = video.duration;
-        const nextRow = row.nextElementSibling;
-        const nextTs = nextRow ? nextRow.getAttribute("data-row-ts") : null;
-        if (nextTs) endSec = parseTimestampToSeconds(nextTs);
-        // A recorded END (live marking) is the segment's real end and wins
-        // over the next-row/duration guess above.
-        const storedEndTs = (typeof jrpdRowEnds !== "undefined" && jrpdRowEnds) ? jrpdRowEnds[entry.ts] : null;
-        if (storedEndTs) endSec = parseTimestampToSeconds(storedEndTs);
-
-        currentGapStart = startSec;
-        currentGapEnd = endSec;
-        reviewLoopActive = true;
-        reviewActiveGapTs = entry.ts;
-        updateReviewActiveButton(entry.ts);
-        showToast(`Looping ${entry.ts}`, "#f57c00");
     };
     row.appendChild(seekBtn);
 
@@ -2824,23 +2784,6 @@ function renderResultsPanel(lines, options = {}) {
     if (preserveScroll) {
         list.scrollTop = wasAtBottom ? list.scrollHeight : savedScrollTop;
     }
-}
-
-function updateReviewActiveButton(activeTs) {
-    const list = document.getElementById("jrpd-results-list");
-    if (!list) return;
-    list.querySelectorAll("button[data-gap-ts]").forEach(btn => {
-        const ts = btn.getAttribute("data-gap-ts");
-        const row = btn.parentElement;
-        const isGapRow = !!(row && row.querySelector(".gapLabel"));
-        if (ts === activeTs) {
-            btn.style.background = isGapRow ? "#ff5252" : "#1a73e8";
-            btn.style.color = "white";
-        } else {
-            btn.style.background = isGapRow ? "#c62828" : "#0f3460";
-            btn.style.color = "#ccc";
-        }
-    });
 }
 
 async function showEditSongFormForRow(timestamp, songDisplay) {

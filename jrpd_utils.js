@@ -387,14 +387,6 @@ async function doFinish() {
     // Guarded like the other cross-module calls here: panel code must never
     // break the FINISH notification below.
     try { if (typeof jrpdOpenPanelAndStayOpen === "function") jrpdOpenPanelAndStayOpen(); } catch (e) {}
-    // Disarm any active gap loops first: after FINISH the video must stay
-    // ended instead of seeking back to a stale gap start when playback
-    // reaches the gap end (= video duration for the last gap).
-    try { reviewLoopActive = false; } catch (e) {}
-    try { reviewActiveGapTs = null; } catch (e) {}
-    try { currentGapStart = -1; } catch (e) {}
-    try { currentGapEnd = -1; } catch (e) {}
-    try { if (typeof updateReviewActiveButton === "function") updateReviewActiveButton(null); } catch (e) {}
     // Cross-platform video ID extraction
     const hostname = window.location.hostname;
     let videoId = 'default';
