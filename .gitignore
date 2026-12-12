@@ -49,3 +49,4 @@ test_title_variants.py
 test_resolve_remap_see_artist.py
 test_jrpd_protocol.py
 test_ident_cache.py
+test_songs_search.py

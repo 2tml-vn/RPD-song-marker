@@ -2997,7 +2997,20 @@ async function showEditSongFormForRow(timestamp, songDisplay) {
     mbzBtn.title = "Search MusicBrainz and map returned values onto this song's fields";
     mbzBtn.style.cssText = "padding: 6px 10px; background: #1565c0; color: white; border: none; border-radius: 4px; cursor: pointer; font-size: 11px; align-self: flex-start; margin-bottom: 4px;";
     mbzBtn.onclick = () => openMusicBrainzLookup(songKey, songData, fieldInputs);
-    form.appendChild(mbzBtn);
+
+    // songs.json lookup: search existing entries and map any of their
+    // values (including the key itself) onto the inputs above.
+    const songsBtn = document.createElement("button");
+    songsBtn.type = "button";
+    songsBtn.textContent = "🔍 Search songs.json";
+    songsBtn.title = "Search songs.json and map a found entry's fields (or its key itself) onto this song's fields";
+    songsBtn.style.cssText = "padding: 6px 10px; background: #6a1b9a; color: white; border: none; border-radius: 4px; cursor: pointer; font-size: 11px; margin-bottom: 4px;";
+    songsBtn.onclick = () => openSongsJsonLookup(songKey, songData, fieldInputs, keyInput);
+
+    const lookupRow = document.createElement("div");
+    lookupRow.style.cssText = "display: flex; gap: 6px; flex-wrap: wrap; align-self: flex-start;";
+    lookupRow.append(mbzBtn, songsBtn);
+    form.appendChild(lookupRow);
 
     // Buttons container
     const buttonsDiv2 = document.createElement("div");

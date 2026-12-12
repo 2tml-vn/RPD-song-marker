@@ -29,7 +29,7 @@ from audio_utils import (
 )
 from song_db import (
     SONG_OVERRIDES, save_song_overrides, load_song_overrides, _atomic_write_json,
-    entry_display_title, lookup_song_variant,
+    entry_display_title, lookup_song_variant, search_songs,
 )
 
 # Note: load_song_overrides() is called by the main script, not here
@@ -674,6 +674,26 @@ async def handle_musicbrainz_detail(request: web.Request) -> web.Response:
         return await _json_response({"ok": False, "error": str(e)})
     except Exception as e:
         logger.warning(f"[MBZ] Detail request failed: {e}")
+        return await _json_response({"ok": False, "error": str(e)})
+
+
+async def handle_songs_search(request: web.Request) -> web.Response:
+    """GET /songs_search — search songs.json entries for the edit-panel lookup.
+
+    Each result carries its key plus flattened {label, value, path} fields
+    (key itself first) that the dialog maps onto the edit form's text boxes.
+    In-memory substring scan, so no worker thread is needed.
+    """
+    query = (request.query.get('q') or request.query.get('query') or '').strip()
+    try:
+        limit = int(request.query.get('limit') or 0)
+    except (TypeError, ValueError):
+        limit = 0
+    try:
+        result = search_songs(query, limit or None)
+        return await _json_response({"ok": True, **result})
+    except Exception as e:
+        logger.warning(f"[SONGS_SEARCH] Search request failed: {e}")
         return await _json_response({"ok": False, "error": str(e)})
 
 
@@ -2210,6 +2230,7 @@ def create_app() -> web.Application:
     app.router.add_get('/get_song_data', handle_get_song_data)
     app.router.add_get('/musicbrainz_search', handle_musicbrainz_search)
     app.router.add_get('/musicbrainz_detail', handle_musicbrainz_detail)
+    app.router.add_get('/songs_search', handle_songs_search)
     app.router.add_get('/update_result', handle_update_result)
     app.router.add_get('/song_key_from_display', handle_song_key_from_display)
     app.router.add_get('/set_engine_order', handle_set_engine_order)

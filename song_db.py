@@ -259,6 +259,109 @@ def auto_register_song(ori_song, int_song=None, ori_artist=None, int_artist=None
     return ori_song
 
 
+# Text fields a songs.json search can offer for filling an edit box, in
+# display order (the key itself is prepended separately). Boolean flags
+# (discard/see_artist/intl_override) are not text-fillable and are excluded.
+_SEARCH_FIELD_LABELS = (
+    ("title", "Title"),
+    ("intl", "International Name"),
+    ("artist_orig", "Original Artist"),
+    ("artist_intl", "International Artist"),
+    ("info", "Info"),
+    ("remap", "Remap to"),
+)
+
+
+def _search_field_text(value):
+    """Normalize a stored field to stripped text, or '' if not offerable."""
+    if isinstance(value, bool):
+        return ""
+    if isinstance(value, str):
+        return value.strip()
+    if isinstance(value, (int, float)):
+        return str(value)
+    return ""
+
+
+def flatten_songs_entry(key, data):
+    """Flatten one songs.json entry into selectable {label, value, path} pairs.
+
+    The key itself comes first so it can be mapped onto any edit box —
+    notably Remap, or the Song Key box (rename). Blank values and duplicate
+    label/value pairs are skipped, mirroring musicbrainz_lookup.flatten_recording.
+    """
+    fields = []
+    seen = set()
+
+    def _add(label, value, path):
+        text = _search_field_text(value)
+        if not text or (label, text) in seen:
+            return
+        seen.add((label, text))
+        fields.append({"label": label, "value": text, "path": path})
+
+    _add("Key itself", key, "key")
+    for field, label in _SEARCH_FIELD_LABELS:
+        _add(label, (data or {}).get(field), field)
+    return fields
+
+
+def search_songs(query, limit=None):
+    """Substring-search songs.json (in-memory) by key and text fields.
+
+    Case-insensitive match over the key, title, intl, artists, info and
+    remap. Ranking: exact key/intl/title, then key/intl/title prefix, then
+    key substring, then substring in any other field; alphabetical within a
+    rank. Discarded entries are included as fill sources. Returns
+    ``{"query": q, "results": [{"key": ..., "fields": [...]}, ...]}``.
+    """
+    q = (query or "").strip()
+    if not q:
+        return {"query": q, "results": []}
+    try:
+        wanted = int(limit or 0)
+    except (TypeError, ValueError):
+        wanted = 0
+    wanted = max(1, min(wanted or 20, 50))
+
+    needle = q.casefold()
+    ranked = []
+    for key, data in SONG_OVERRIDES.items():
+        data = data if isinstance(data, dict) else {}
+        title = _search_field_text(data.get('title'))
+        intl = _search_field_text(data.get('intl'))
+        others = [
+            _search_field_text(data.get(f))
+            for f in ('artist_orig', 'artist_intl', 'info', 'remap')
+        ]
+        key_cf = key.casefold()
+        title_cf, intl_cf = title.casefold(), intl.casefold()
+        if needle in (key_cf, title_cf, intl_cf):
+            rank = 0
+        elif key_cf.startswith(needle):
+            rank = 1
+        elif title_cf.startswith(needle) or intl_cf.startswith(needle):
+            rank = 2
+        elif needle in key_cf:
+            rank = 3
+        elif needle in title_cf or needle in intl_cf:
+            rank = 4
+        elif any(needle in text.casefold() for text in others if text):
+            rank = 5
+        else:
+            continue
+        ranked.append((rank, key_cf, key, data))
+
+    # Within a rank prefer the shorter key (the canonical entry over a
+    # "… (feat. …)" variant), then alphabetical for determinism.
+    ranked.sort(key=lambda item: (item[0], len(item[1]), item[1]))
+    results = [
+        {"key": key, "fields": flatten_songs_entry(key, data)}
+        for _, _, key, data in ranked[:wanted]
+    ]
+    return {"query": q, "results": results}
+
+
 def lookup_in_priority_order(title, artist=None):
     """
     Lookup song in songs.json: exact title/intl key first, then the
