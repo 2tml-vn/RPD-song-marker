@@ -83,11 +83,18 @@ async def main():
         if isinstance(raw_data, dict) and "results" in raw_data and isinstance(raw_data["results"], dict):
             raw_results = raw_data.get("results") or {}
             raw_keys = raw_data.get("keys") or {}
+            raw_gap_ends = raw_data.get("gap_ends") or {}
         else:
             raw_results = raw_data
             raw_keys = {}
+            raw_gap_ends = {}
         server.state.results = {format_timestamp_for_youtube(shared_utils.parse_ts(k)): v for k, v in raw_results.items()}
         server.state.results_keys = {format_timestamp_for_youtube(shared_utils.parse_ts(k)): v for k, v in raw_keys.items()}
+        # END marks (start ts -> end ts); older progress files have no key.
+        server.state.gap_ends = {
+            format_timestamp_for_youtube(shared_utils.parse_ts(k)): format_timestamp_for_youtube(shared_utils.parse_ts(v))
+            for k, v in raw_gap_ends.items()
+        }
 
         # Adopt results.txt rows newer than progress.json: review-panel edits
         # commit to results.txt immediately, progress.json only on the next
@@ -101,6 +108,12 @@ async def main():
                 logger.info(f"[RESUME] {merged_count} row(s) restored from newer {youtube_out.name}")
         except Exception as e:
             logger.warning(f"[RESUME] results.txt merge failed: {e}")
+
+    # Drop gap ends whose start row no longer exists (orphaned by UNDO/edits).
+    server.state.gap_ends = {
+        start_ts: end_ts for start_ts, end_ts in server.state.gap_ends.items()
+        if start_ts in server.state.results
+    }
 
     # Rebuild manual-review flags from any 🚩 markers already in results.txt
     # (e.g. left over from a previous session)
@@ -218,6 +231,30 @@ async def main():
                 if ts == "[FINISH]":
                     server.state.is_finished = True
                     continue
+                if ts.startswith("[END]"):
+                    # END closes the most recently inserted mark's segment.
+                    # The queue is FIFO, so insertion_order[-1] is still the
+                    # start the client paired with (same derivation as UNDO).
+                    try:
+                        end_sec = float(ts[len("[END]"):])
+                    except (ValueError, TypeError):
+                        logger.warning(f"[END] Unparseable end token: {ts!r}")
+                        continue
+                    if not insertion_order:
+                        logger.warning("[END] Requested but no start mark to close.")
+                        continue
+                    start_ts = insertion_order[-1]
+                    start_sec = shared_utils.parse_ts(start_ts)
+                    if end_sec <= start_sec:
+                        logger.warning(f"[END] End {end_sec:.1f}s not after start {start_ts} ({start_sec:.1f}s); ignored.")
+                        continue
+                    end_ts = format_timestamp_for_youtube(end_sec)
+                    server.state.gap_ends[start_ts] = end_ts
+                    # Any gap recorded before this END is stale.
+                    server.state.row_gaps.pop(start_ts, None)
+                    logger.info(f"[END] Gap for {start_ts} ends {end_ts} ({end_sec - start_sec:.1f}s)")
+                    save_state()
+                    continue
                 if ts == "[UNDO]":
                     if insertion_order:
                         last_added = insertion_order.pop()
@@ -225,6 +262,8 @@ async def main():
                         if last_added in server.state.results:
                             del server.state.results[last_added]
                         server.state.results_keys.pop(last_added, None)
+                        server.state.gap_ends.pop(last_added, None)
+                        server.state.row_gaps.pop(last_added, None)
                     else:
                         logger.warning("[UNDO] Requested but no markers to remove.")
                     save_state()
@@ -265,7 +304,9 @@ async def main():
         target = None
         for i, m in enumerate(sorted_keys):
             if server.state.results[m] == "Processing...":
-                if i + 2 < len(sorted_keys) or server.state.is_finished:
+                # A recorded END closes the segment, so it need not wait for
+                # two more marks (or FINISH) like an un-ended row does.
+                if i + 2 < len(sorted_keys) or server.state.is_finished or m in server.state.gap_ends:
                     target = m
                     break
 
@@ -280,6 +321,12 @@ async def main():
                 current_sec = shared_utils.parse_ts(target)
 
                 gap = (shared_utils.parse_ts(sorted_keys[idx + 1]) - current_sec) if idx + 1 < len(sorted_keys) else (video_duration - current_sec if video_duration > current_sec else 120.0)
+                # A recorded END trims the segment to its real end.
+                end_ts = server.state.gap_ends.get(target)
+                if end_ts:
+                    end_gap = shared_utils.parse_ts(end_ts) - current_sec
+                    if end_gap > 0:
+                        gap = end_gap
                 server.state.row_gaps[target] = gap
                 logger.info(f"[TARGET] {target} (Gap: {gap:.1f}s)")
 

@@ -289,6 +289,8 @@
             vid = currentVid;
             marks = [];
             lastRecordedTs = -1;
+            lastEndTime = 0;
+            try { jrpdRowEnds = {}; } catch (e) {}
             panelAutoOpened = false;
             reviewLastMtime = 0;
             try { if (typeof jrpdResetIdentDetection === "function") jrpdResetIdentDetection(); } catch (e) {}

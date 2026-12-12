@@ -18,6 +18,7 @@ function jrpdGetServerBase() {
 let marks = [];
 let vid = "";
 let lastMarkTime = 0;
+let lastEndTime = 0;
 let lastRecordedTs = -1;
 let lastStatusMsg = "";
 let currentGapStart = -1;
@@ -40,6 +41,10 @@ let jrpdPrevResultsMap = null;
 // Session-only engine provenance from /results_file (ts -> engine key), used
 // by native row tooltips to say which engine supplied the displayed song.
 let jrpdRowSources = {};
+
+// Gap ends from /results_file (start ts -> end ts), recorded by END during
+// live marking. Sparse: rows without an END simply have no entry.
+let jrpdRowEnds = {};
 
 // Latest identification highlight (ts of most recent success/fail + outcome)
 let jrpdLatestIdentTs = null;

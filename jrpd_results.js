@@ -1753,6 +1753,14 @@ function createResultsPanel() {
         "#c62828", () => { if (typeof doUndo === "function") doUndo(); }));
     actionBar.appendChild(mkActionBtn("MARK",
         "#2e7d32", () => { if (typeof doMark === "function") doMark(); }));
+    // END is the occasional-use sibling of MARK (optional per segment), so
+    // it stays way smaller than the flex:1 UNDO/MARK/FINISH buttons.
+    const endBtn = mkActionBtn("END",
+        "#ef6c00", () => { if (typeof doEnd === "function") doEnd(); });
+    endBtn.title = "Mark end of current gap (last MARK)";
+    endBtn.style.flex = "0 0 auto";
+    endBtn.style.padding = "4px 8px";
+    actionBar.appendChild(endBtn);
     actionBar.appendChild(mkActionBtn("FINISH",
         "#6200ea", () => { if (typeof doFinish === "function") doFinish(); }));
     panel.appendChild(actionBar);
@@ -1944,6 +1952,7 @@ function syncFlagsFromParsed(parsed) {
 
 let lastRenderedLinesJson = "";
 let lastRenderedSourcesJson = "";
+let lastRenderedEndsJson = "";
 
 /**
  * Reset identification detection snapshot (call on video change).
@@ -2169,18 +2178,27 @@ function fetchResultsFile(options = {}) {
         // no-change check and keep the hover map fresh.
         const sources = data.sources || {};
         const sourcesJson = JSON.stringify(sources);
+        // Gap ends (END marks) live outside results.txt lines, so an ends-only
+        // change must also defeat the no-change check and force a rebuild
+        // (the incremental path only diffs parsed lines).
+        const ends = data.ends || {};
+        const endsJson = JSON.stringify(ends);
+        const endsChanged = endsJson !== lastRenderedEndsJson;
         if (!forceFullRender && data.mtime && data.mtime === reviewLastMtime
-            && linesJson === lastRenderedLinesJson && sourcesJson === lastRenderedSourcesJson) {
+            && linesJson === lastRenderedLinesJson && sourcesJson === lastRenderedSourcesJson
+            && !endsChanged) {
             return;
         }
         reviewLastMtime = data.mtime || 0;
         lastRenderedLinesJson = linesJson;
         lastRenderedSourcesJson = sourcesJson;
+        lastRenderedEndsJson = endsJson;
         if (typeof jrpdRowSources !== "undefined") jrpdRowSources = sources;
+        if (typeof jrpdRowEnds !== "undefined") jrpdRowEnds = ends;
         console.log("JRPD: results updated:", lines.length, "lines");
         if (typeof updateStartBtn === "function") updateStartBtn(true);
         jrpdDetectIdentifications(lines);
-        renderResultsPanel(lines, { forceFullRender, preserveScroll });
+        renderResultsPanel(lines, { forceFullRender: forceFullRender || endsChanged, preserveScroll });
     })
     .catch(e => {
         // Server may be starting up or not yet running
@@ -2419,6 +2437,10 @@ function createResultRow(entry) {
         const nextRow = row.nextElementSibling;
         const nextTs = nextRow ? nextRow.getAttribute("data-row-ts") : null;
         if (nextTs) endSec = parseTimestampToSeconds(nextTs);
+        // A recorded END (live marking) is the segment's real end and wins
+        // over the next-row/duration guess above.
+        const storedEndTs = (typeof jrpdRowEnds !== "undefined" && jrpdRowEnds) ? jrpdRowEnds[entry.ts] : null;
+        if (storedEndTs) endSec = parseTimestampToSeconds(storedEndTs);
 
         currentGapStart = startSec;
         currentGapEnd = endSec;
@@ -2498,6 +2520,17 @@ function createResultRow(entry) {
     const tsColor = isGap ? "#ff8a80" : (isProcessing ? "#ffb74d" : "#82b1ff");
     tsSpan.style.cssText = `font-family: monospace; flex-shrink: 0; min-width: 42px; font-size: inherit; color: ${tsColor}; ${isGap ? "font-weight: bold;" : ""}`;
     row.appendChild(tsSpan);
+
+    // Recorded gap end (END during live marking), when this segment has one.
+    const rowEndTs = (typeof jrpdRowEnds !== "undefined" && jrpdRowEnds) ? jrpdRowEnds[entry.ts] : null;
+    if (rowEndTs) {
+        const endSpan = document.createElement("span");
+        endSpan.className = "gapEndLabel";
+        endSpan.textContent = `→ ${rowEndTs}`;
+        endSpan.title = `Gap ends ${rowEndTs}`;
+        endSpan.style.cssText = "color: #ef6c00; font-size: inherit; flex-shrink: 0;";
+        row.appendChild(endSpan);
+    }
 
     if (isGap) {
         const gapLabel = document.createElement("span");

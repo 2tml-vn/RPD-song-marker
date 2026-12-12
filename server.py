@@ -163,6 +163,10 @@ class ServerState:
         self.mark_queue = None
         self.results: Dict[str, str] = {}
         self.results_keys: Dict[str, str] = {}  # row ts -> registered song key (exact row ownership)
+        # Gap ends recorded by END during live marking: start ts -> end ts.
+        # Sparse/optional per row; rows without an entry keep the next-mark
+        # segment length. Persisted in progress.json, never in results.txt.
+        self.gap_ends: Dict[str, str] = {}
         self.is_finished = False
         self.is_session_done = False
         self.quit_requested = False
@@ -200,6 +204,7 @@ class ServerState:
         """Reset state for a new session."""
         self.results = {}
         self.results_keys = {}
+        self.gap_ends = {}
         self.is_finished = False
         self.is_session_done = False
         self.quit_requested = False
@@ -285,7 +290,8 @@ def save_progress_file():
     try:
         progress_path.parent.mkdir(parents=True, exist_ok=True)
         # Snapshot: the dicts mutate concurrently during identification.
-        payload = {"results": dict(state.results), "keys": dict(state.results_keys)}
+        payload = {"results": dict(state.results), "keys": dict(state.results_keys),
+                   "gap_ends": dict(state.gap_ends)}
         with _STATE_FILES_LOCK:
             _atomic_write_json(progress_path, payload)
         return True
@@ -379,7 +385,8 @@ async def handle_results_file(request: web.Request) -> web.Response:
     """Handle /results_file endpoint."""
     # Snapshot the session-only engine provenance alongside the text lines so
     # the panel can label each row on hover without extra requests.
-    result = {"lines": [], "mtime": 0, "sources": dict(state.row_sources)}
+    result = {"lines": [], "mtime": 0, "sources": dict(state.row_sources),
+              "ends": dict(state.gap_ends)}
     try:
         if state.results_file_path and Path(state.results_file_path).exists():
             result["mtime"] = os.path.getmtime(state.results_file_path)
@@ -1562,22 +1569,34 @@ def _prepare_identify_all(ts: str):
     if not audio_path:
         return None, "audio file not available (server may have cleaned it up)"
 
-    # Determine the gap length from the next mark; fall back to 60s for the last row.
+    # Determine the gap length: a recorded END (live marking) is the
+    # segment's real end and wins; otherwise the next mark; fall back to 60s
+    # for the last row.
     gap = 60.0
+    has_gap_end = False
     try:
         import shared_utils
-        sorted_keys = sorted(state.results.keys(), key=shared_utils.parse_ts)
-        if ts in sorted_keys:
-            idx = sorted_keys.index(ts)
-            if idx + 1 < len(sorted_keys):
-                gap = shared_utils.parse_ts(sorted_keys[idx + 1]) - current_sec
+        end_ts = state.gap_ends.get(ts)
+        if end_ts:
+            end_gap = shared_utils.parse_ts(end_ts) - current_sec
+            if end_gap > 0:
+                gap = end_gap
+                has_gap_end = True
+        if not has_gap_end:
+            sorted_keys = sorted(state.results.keys(), key=shared_utils.parse_ts)
+            if ts in sorted_keys:
+                idx = sorted_keys.index(ts)
+                if idx + 1 < len(sorted_keys):
+                    gap = shared_utils.parse_ts(sorted_keys[idx + 1]) - current_sec
     except Exception as e:
         logger.warning(f"[IDENTIFY_ALL] Error computing gap for '{ts}': {e}")
     if gap <= 0:
         gap = 60.0
     # The auto pass recorded the exact gap it used for this row; reuse it so
     # the sliding windows (and the identification cache) line up perfectly.
-    gap = state.row_gaps.get(ts, gap)
+    # A recorded END outranks it (the END queue branch also clears row_gaps).
+    if not has_gap_end:
+        gap = state.row_gaps.get(ts, gap)
     return {"current_sec": current_sec, "gap": gap, "audio_path": audio_path}, None
 
 

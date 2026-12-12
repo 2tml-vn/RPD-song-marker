@@ -227,6 +227,91 @@ async function doMark() {
 }
 
 /**
+ * Mark the end of the current gap/segment (the most recent MARK).
+ * Behaves like doMark() — same reaction-time compensation and server round
+ * trip — but records the END of the last mark's segment instead of starting
+ * a new song row. The server stores it keyed by that start ts (progress.json
+ * "gap_ends") and uses END-start as the segment length for identification,
+ * instead of assuming the segment runs to the next mark. Optional per
+ * segment: segments without an END keep the next-mark length.
+ * @returns {Promise<void>}
+ */
+async function doEnd() {
+    const now = Date.now();
+    if (now - lastEndTime < 3000) return;
+
+    if (!marks || marks.length === 0) {
+        showToast("Mark a start first", "#c62828");
+        return;
+    }
+    const startSec = marks[marks.length - 1];
+
+    const hostname = window.location.hostname;
+    // Get server base URL based on platform - make it global for jrpd_marker
+    serverBaseUrl = (typeof jrpdGetServerBase === "function") ? jrpdGetServerBase() : getServerUrl();
+    if (typeof window !== 'undefined') {
+        window.serverBaseUrl = serverBaseUrl;
+    }
+    // Cross-platform video element detection (same branches as doMark)
+    let video;
+    if (hostname.includes('youtube.com')) {
+        video = document.querySelector('video.html5-main-video') || document.querySelector('video');
+    } else if (hostname.includes('bilibili.com')) {
+        video = document.querySelector('video.bilibili-player-video') ||
+                document.querySelector('.bilibili-player-video-area video') ||
+                document.querySelector('video');
+    } else {
+        video = document.querySelector('video');
+    }
+    if (!video) {
+        console.log('JRPD: Video element not found');
+        return;
+    }
+
+    // Cross-platform video ID extraction (same branches as doMark)
+    let videoId = 'default';
+    if (hostname.includes('youtube.com')) {
+        videoId = new URLSearchParams(window.location.search).get('v') || 'default';
+    } else if (hostname.includes('bilibili.com')) {
+        videoId = getBilibiliVideoKey();
+    }
+    vid = videoId;
+
+    const reactionTime = 0.3;
+    const finalTs = Math.floor(video.currentTime - (reactionTime * video.playbackRate));
+
+    if (finalTs <= startSec) {
+        console.log(`JRPD: Blocked gap end at ${finalTs} (not after segment start ${startSec})`);
+        showToast(`End ${formatTime(finalTs)} is not after start ${formatTime(startSec)}`, "#c62828");
+        return;
+    }
+
+    const displayTs = formatTime(finalTs);
+    const startDisplayTs = formatTime(startSec);
+    lastEndTime = now;
+    // Optimistic local copy for the panel's row loop/annotation; the server
+    // is authoritative and refreshes jrpdRowEnds on the next fetch.
+    try {
+        if (typeof jrpdRowEnds !== "undefined") jrpdRowEnds[startDisplayTs] = displayTs;
+    } catch (e) {}
+    showToast(`${startDisplayTs} gap ended ${displayTs}`, "#ef6c00");
+
+    try {
+        console.log(`JRPD: Sending gap END ts=${finalTs} for start=${startSec} vid=${vid}`);
+        jrpdFetch(`${serverBaseUrl}/add_mark?ts=[END]${finalTs}&vid=${vid}`)
+            .then(r => {
+                console.log('JRPD: END response', r.status);
+                // results.txt lines do not change for an END, so force a
+                // rebuild for the row's end annotation/loop to refresh.
+                refreshVisibleResultsPanel({ forceFullRender: true });
+            })
+            .catch(e => console.error('JRPD: END fetch error', e));
+    } catch (e) {
+        console.error('JRPD: END exception', e);
+    }
+}
+
+/**
  * Refresh the results panel if it is currently visible.
  * Safe to call before the panel modules are loaded.
  * @param {Object} [options] - Options for fetchResultsFile
