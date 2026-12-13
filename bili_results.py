@@ -20,6 +20,9 @@ MAX_EARLY_SHIFT = 0  # Never rewind a detected timestamp to manufacture spacing.
 EARLY_OVERRIDE_END = 10.0
 START_LINE = "00:00 start"
 CHAPTER_ISSUES_HEADER = "Chapter timing issues:"
+MAX_CHAPTERS = 100
+MAX_SPAN_CHARS = 5000
+ORIGINAL_LINK_PREFIX = "Original Bilibili Video:"
 
 
 def format_bilibili_timestamp(total_seconds) -> str:
@@ -63,14 +66,22 @@ def adjusted_timestamps(keys, duration=0.0) -> list:
             for original, adjusted in rows]
 
 
-def chapter_issues(mapping, duration=0.0) -> list:
+def chapter_issues(mapping, duration=0.0, *, chapter_count=None,
+                   span_chars=None) -> list:
     """Return report lines for YouTube chapter-rule violations.
 
-    Chapters need a 00:00 start, >=10s between consecutive marks and >=10s
-    between the last mark and the end of the video. Timestamps are never
-    shifted, so violations are listed instead of being silently changed.
-    Lines start with GAP/END (never a timestamp) so parsers cannot mistake
-    them for result rows.
+    Chapters need a 00:00 start, >=10s between consecutive marks, >=10s
+    between the last mark and the end of the video, at most
+    :data:`MAX_CHAPTERS` chapters, and at most :data:`MAX_SPAN_CHARS`
+    characters from the original-link line through the last timestamp
+    row. Timestamps are never shifted, so violations are listed instead
+    of being silently changed. Lines start with GAP/END/COUNT/LENGTH
+    (never a timestamp) so parsers cannot mistake them for result rows.
+
+    ``chapter_count`` defaults to the number of mapping rows; the
+    derived-file caller passes the rendered row count so a synthetic
+    ``00:00 start`` row counts too. ``span_chars`` is None when the
+    span cannot be measured, in which case the LENGTH check is skipped.
     """
     times = []
     for _original, ts in mapping:
@@ -92,7 +103,30 @@ def chapter_issues(mapping, duration=0.0) -> list:
             detail = (f"{end_gap:g}s before end" if end_gap >= 0
                       else f"{-end_gap:g}s after end")
             issues.append(f"END {times[-1][1]} ({detail})")
+
+    count = len(mapping) if chapter_count is None else chapter_count
+    if count > MAX_CHAPTERS:
+        issues.append(f"COUNT {count} chapters (limit {MAX_CHAPTERS})")
+
+    if span_chars is not None and span_chars > MAX_SPAN_CHARS:
+        issues.append(f"LENGTH {span_chars} chars (limit {MAX_SPAN_CHARS})")
     return issues
+
+
+def span_chars_from_original_link(text) -> int | None:
+    """Chars from the original-link line start through the end of ``text``.
+
+    ``text`` is the derived body (source header + timestamp rows) before
+    the chapter-issues block is appended, so the report itself never
+    counts toward the length. Returns None when no line starts with
+    :data:`ORIGINAL_LINK_PREFIX`.
+    """
+    offset = 0
+    for line in text.splitlines(keepends=True):
+        if line.startswith(ORIGINAL_LINK_PREFIX):
+            return len(text) - offset
+        offset += len(line)
+    return None
 
 
 def format_bilibili_rows(results, flagged_ts, mapping) -> list:
@@ -121,12 +155,15 @@ def derive_bilibili_text(results, flagged_ts, meta, duration=0.0) -> str:
         return ""
     mapping = adjusted_timestamps(results.keys(), duration)
     header = audio_utils.format_bilibili_source_footer(meta)
-    text = header + "".join(format_bilibili_rows(results, flagged_ts, mapping))
-    issues = chapter_issues(mapping, duration)
+    rows = format_bilibili_rows(results, flagged_ts, mapping)
+    body = header + "".join(rows)
+    issues = chapter_issues(
+        mapping, duration, chapter_count=len(rows),
+        span_chars=span_chars_from_original_link(body))
     if issues:
-        text += f"\n{CHAPTER_ISSUES_HEADER}\n" + "".join(
+        body += f"\n{CHAPTER_ISSUES_HEADER}\n" + "".join(
             f"{issue}\n" for issue in issues)
-    return text
+    return body
 
 
 def write_bilibili_results(results_path, video_id, results, flagged_ts,
