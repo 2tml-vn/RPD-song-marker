@@ -1373,7 +1373,7 @@ function savePanelPrefs(updates) {
 
 /**
  * Persist panel geometry, except while half-screen mode is active. That mode
- * is temporary: its 50vw/100vh geometry must never overwrite the user's
+ * is temporary: its 50vw/75vh geometry must never overwrite the user's
  * saved size/position (ResizeObserver, drag and resize all funnel here).
  */
 function jrpdSavePanelGeometry(updates) {
@@ -1414,14 +1414,15 @@ function jrpdRefreshHalfScreenButton(btn) {
     button.textContent = jrpdHalfScreenActive ? "◨" : "◧";
     button.title = jrpdHalfScreenActive
         ? "Restore previous panel size, position and font"
-        : "Expand panel to the right half (font 20)";
+        : "Expand panel to the right half, 75% height (font 20)";
     button.style.background = jrpdHalfScreenActive ? "#ef6c00" : "#0f3460";
 }
 
 /**
  * Toggle a temporary "right half" layout: panel pinned to the right half of
- * the viewport at font 20. The second click restores size, position, font and
- * collapse state exactly as they were when the mode was entered.
+ * the viewport (50vw wide, 75vh tall, anchored top-right) at font 20. The
+ * second click restores size, position, font and collapse state exactly as
+ * they were when the mode was entered.
  */
 function jrpdToggleHalfScreen() {
     const panel = document.getElementById("jrpd-results-panel");
@@ -1445,7 +1446,7 @@ function jrpdToggleHalfScreen() {
         if (resultsPanelCollapsed) setResultsPanelCollapsed(false, false);
 
         panel.style.width = "50vw";
-        panel.style.height = "100vh";
+        panel.style.height = "75vh";
         panel.style.top = "0";
         panel.style.right = "0";
         panel.style.left = "auto";
@@ -1457,7 +1458,7 @@ function jrpdToggleHalfScreen() {
 
         jrpdRefreshHalfScreenButton(btn);
         jrpdRepositionSongsPanelIfOpen();
-        showToast("Panel expanded to the right half (font 20)", "#ff9800");
+        showToast("Panel expanded to the right half, 75% height (font 20)", "#ff9800");
         return;
     }
 
